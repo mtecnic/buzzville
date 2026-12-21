@@ -125,7 +125,7 @@ const UI = (() => {
   /* ───────────────────────── panel manager ───────────────────────── */
   const VIEWS = {
     hive:    { title: 'The Hive', icon: 'hive', build: buildHive, tick: tickHive },
-    bees:    { title: 'Bees', icon: 'bee', build: buildBees, tick: tickBees },
+    bees:    { title: 'Bees', icon: 'bee', build: buildBees, tick: tickBees, show: showBees },
     almanac: { title: 'Almanac', icon: 'book', build: buildAlmanac, tick: tickAlmanac },
     ach:     { title: 'Trophies', icon: 'trophy', build: buildAch, tick: tickAch, show: showAch },
     menu:    { title: 'Menu', icon: 'gear', build: buildMenu, tick: tickMenu, show: showMenu },
@@ -162,10 +162,10 @@ const UI = (() => {
     const top = e.hud.getBoundingClientRect().bottom, dock = innerHeight - e.dock.getBoundingClientRect().top;
     ACT.inset(top, dock, cur && !SHEET.matches ? e.panel.offsetWidth + 12 : 0, cur && SHEET.matches ? e.panel.offsetHeight : 0);
   }
-  function close() {
+  function close(keep) {      // keep === true: the engine's selection stays (it has just marked a flower)
     if (!cur) return;
     cur = null;
-    ACT.deselect();
+    if (keep !== true) ACT.deselect();
     root.classList.remove('open');
     e.panel.setAttribute('aria-hidden', 'true');
     for (const b of e.dock.children) b.classList.remove('on');
@@ -203,7 +203,7 @@ const UI = (() => {
     el.append(
       h('div.box.row', r.art = h('span'), h('div.grow', h('b.big', 'Hatch a bee'), r.room = h('small')), r.hatch.btn),
       r.royal = h('div.box.royalbox', { hidden: true }, h('b.big', 'Found a new colony'),
-        h('p', 'The Queen swarms to a fresh island with her three best bees. Royal Combs come along and sweeten every drop of honey, forever.'),
+        h('p', 'Each Royal Comb: +15% honey and XP, for good. Honey, level, upgrades and flowers start over. Trophies, the almanac and your three best bees come along.'),
         h('button.btn', { 'data-a': 'prestige' }, ic('comb'), r.gain = h('span'))),
       h('h3', 'Upgrades', r.owned = h('small')), r.ups = h('div'),
       h('h3', 'Seed shop', r.beds = h('small')), r.seeds = h('div.grid'));
@@ -266,7 +266,7 @@ const UI = (() => {
   const beeKey = (b) => b.id + '.' + b.born;        // ids restart after a reset: `born` tells bees apart
   function buildBees(el) {
     const r = VIEWS.bees;
-    Object.assign(r, { sort: 'honey', dir: -1, rows: new Map(), order: '', famed: [] });
+    Object.assign(r, { sort: 'honey', dir: -1, rows: new Map(), order: '', due: 0, famed: [] });      // due = when the rows may next move by themselves
     el.append(
       r.fame = h('div.fame', FAME.map(([label]) => h('button.famer', { 'data-a': 'bee' }, h('small', label), h('i'), h('b'), h('span.num')))),
       r.head = h('div.th', COLS.map(([key, label]) => h('button', { 'data-a': 'sort', 'data-id': key }, label))),
@@ -279,8 +279,9 @@ const UI = (() => {
       h('span.bpic', beePic(b)), h('span.bname', x.name, x.rank), x.role, h('span.blv', x.lv, bar(x.xp, 'green')), x.trips, x.honey);
     return x;
   }
+  function showBees() { VIEWS.bees.due = 0; }       // an opened roster is sorted there and then
   function tickBees() {
-    const r = VIEWS.bees, key = SORTS[r.sort];
+    const r = VIEWS.bees, key = SORTS[r.sort], now = performance.now();
     for (const c of r.head.children) { put(c, '.on', c.dataset.id === r.sort); put(c, '.asc', r.dir > 0); }
     put(e.pSub, 'text', `${G.bees.length} bees · room for ${Q.beeCap()}`);
 
@@ -300,10 +301,15 @@ const UI = (() => {
       put(x.honey, 'text', Q.fmt(b.honey));
     }
     const order = list.map(beeKey).join();
-    if (order !== r.order && !held) {     // rows only move when the ranking really changed, and never under a finger
-      r.order = order;
-      r.list.replaceChildren(...list.map((b) => r.rows.get(b.id).el));
-      for (const id of r.rows.keys()) if (!r.rows.get(id).el.isConnected) r.rows.delete(id);
+    /* the numbers above are fresh every tick; the rows are put in order when the view opens or a header is tapped (both clear `due`),
+       when a bee comes or goes, and otherwise every 5 s at most — so a row never hops just before a tap, and never under a finger */
+    if (!held && (now >= r.due || list.length !== r.list.childElementCount)) {
+      r.due = now + 5000;
+      if (order !== r.order) {
+        r.order = order;
+        r.list.replaceChildren(...list.map((b) => r.rows.get(b.id).el));
+        for (const id of r.rows.keys()) if (!r.rows.get(id).el.isConnected) r.rows.delete(id);
+      }
     }
     put(r.none, 'hidden', list.length > 0);
 
@@ -333,7 +339,7 @@ const UI = (() => {
       h('div.fav.row', 'Favourite flower', r.favArt = h('span'), r.fav = h('b')),
       r.stats = h('dl.stats', ['Trips', 'Honey made', 'Per trip', 'Pollinated', 'Flown', 'Age'].map((label) => h('div', h('dt', label), h('dd')))),
       h('div.acts', r.pep = h('button.btn', { 'data-a': 'pep' }, ic('bolt'), r.pepText = h('span')),
-        h('button.btn.plain', { 'data-a': 'follow' }, ic('eye'), 'Follow')));
+        r.follow = h('button.btn.plain', { 'data-a': 'follow' }, ic('eye'), r.followText = h('span'))));
     r.form.addEventListener('submit', (ev) => {
       ev.preventDefault();
       const b = r.card(r.id), name = r.input.value.trim();
@@ -374,6 +380,9 @@ const UI = (() => {
       .forEach((v, i) => put(r.stats.children[i].lastChild, 'text', v));
     put(r.pepText, 'text', zoom ? `Zoomies! ${Math.ceil(b.pep)} s` : 'Pep talk');
     disable(r.pep, zoom);
+    const chased = Q.following() === b.id;        // the camera is on this very bee: the button is a pressed toggle
+    put(r.followText, 'text', chased ? 'Following · tap to stop' : 'Follow');
+    put(r.follow, '@aria-pressed', chased);
   }
 
   /* ───────────────────────── plant card ───────────────────────── */
@@ -423,6 +432,7 @@ const UI = (() => {
   }
   function tickAlmanac() {
     const r = VIEWS.almanac, list = Q.species(), s = list.find((x) => x.id === r.sel) || list[0], gold = hasGold(s);
+    const unknown = (t) => t.locked && !t.seen;       // after a new colony a flower can be locked again (its seed) and yet well known
     let found = 0;
     for (const t of list) {
       let x = r.tile[t.id];
@@ -431,22 +441,22 @@ const UI = (() => {
         r.grid.append(x.el = h('button.tile', { 'data-a': 'species', 'data-id': t.id }, plantPic(t.id), h('span', t.name), x.sub, x.star));
       }
       if (t.seen) found++;
-      put(x.el, '.locked', t.locked);
+      put(x.el, '.locked', unknown(t));
       put(x.el, '.sel', t === s);
       put(x.star, 'hidden', !hasGold(t));
-      put(x.sub, 'text', t.locked ? `Level ${t.unlock}` : t.seen ? `${Q.fmt(t.seen)} grown` : 'Not grown yet');
+      put(x.sub, 'text', unknown(t) ? `Level ${t.unlock}` : t.seen ? `${Q.fmt(t.seen)} grown` : 'Not grown yet');
     }
     put(e.pSub, 'text', `${found} of ${list.length} species grown`);
-    const look = s.id + s.locked + gold;
+    const dark = unknown(s), look = s.id + dark + gold;
     if (r.look !== look) {                // the spotlight portrait: golden once that variant has been found
       r.look = look;
       r.pic.replaceChildren(art(Q.speciesIcon(s.id, 88, gold)));
-      r.pic.firstChild.classList.toggle('sil', s.locked);
+      r.pic.firstChild.classList.toggle('sil', dark);
     }
     put(r.name, 'text', s.name);
-    put(r.blurb, 'text', s.locked ? 'Nobody in Buzzville has seen one yet.' : s.blurb);
-    put(r.f1, 'text', s.locked ? `Unlocks at level ${s.unlock}` : `Seed costs ${Q.fmt(s.seedCost)} honey`);
-    put(r.f2, 'text', s.locked ? '' : `${Q.fmt(s.seen)} grown`);
+    put(r.blurb, 'text', dark ? 'Nobody in Buzzville has seen one yet.' : s.blurb);
+    put(r.f1, 'text', dark ? `Unlocks at level ${s.unlock}` : s.locked ? `Seed unlocks at level ${s.unlock}` : `Seed costs ${Q.fmt(s.seedCost)} honey`);
+    put(r.f2, 'text', dark ? '' : `${Q.fmt(s.seen)} grown`);
     put(r.f3, 'text', gold ? '✦ Golden variant found' : '');
   }
 
@@ -465,9 +475,9 @@ const UI = (() => {
     r.pick.addEventListener('change', () => { r.sort = r.pick.value; showAch(); });
   }
   function achRow(a) {
-    const x = { medal: h('span.medal'), name: h('b'), desc: h('p'), fill: h('i'), prog: h('span') };
+    const x = { medal: h('span.medal'), name: h('b'), desc: h('p'), fill: h('i'), prog: h('span'), honey: h('span', Q.fmt(a.honey)), xp: h('span', Q.fmt(a.xp)) };
     x.el = h('div.arow.t' + a.tier, x.medal, h('div', x.name, x.desc, h('div.aprog', x.bar = bar(x.fill), x.prog)),
-      h('div.arw', h('span.rw', ic('honeyS', 's'), Q.fmt(a.honey)), h('span.rw', ic('xpS', 's'), Q.fmt(a.xp))));
+      h('div.arw', h('span.rw', ic('honeyS', 's'), x.honey), h('span.rw', ic('xpS', 's'), x.xp)));
     return x;
   }
   /* (re)order the table: on open, on a sort change, and when a trophy lands — never on a plain tick, so rows do not
@@ -482,6 +492,7 @@ const UI = (() => {
     if (order !== r.order) { r.order = order; r.list.replaceChildren(...list.map((a) => r.row[a.id].el)); }
     if (newTrophies) { newTrophies = 0; badges(); }
   }
+  const reward = (x, a) => { put(x.honey, 'text', Q.fmt(a.honey)); put(x.xp, 'text', Q.fmt(a.xp)); };
   function tickAch() {
     const r = VIEWS.ach, n = { all: 0, done: 0, todo: 0 };
     for (const a of Q.achievements()) {
@@ -494,6 +505,7 @@ const UI = (() => {
       put(x.bar, 'hidden', a.done || secret);
       frac(x.fill, a.value / a.goal);
       put(x.prog, 'text', a.done ? `✓ Earned ${day(a.at)}` : secret ? '' : `${Q.fmt(a.value)} / ${Q.fmt(a.goal)}`);
+      if (!a.done) reward(x, a);             // the prize grows with the hive until it is won
     }
     for (const c of r.chips.children) { put(c, '.on', c.dataset.id === r.filter); put(c.lastChild, 'text', n[c.dataset.id]); }
     put(r.list, 'className', 'f-' + r.filter);
@@ -505,12 +517,12 @@ const UI = (() => {
 
   /* ───────────────────────── menu: settings · stats · save ───────────────────────── */
   const STAT = {
-    honeyTotal: 'Honey made, all time', honeyHeld: 'Honey in the pot', trips: 'Bee trips', nectar: 'Nectar sipped', plantsGrown: 'Flowers grown',
+    honeyTotal: 'Honey made, all time', honeyHeld: 'Honey in the pot', trips: 'Bee trips', nectar: 'Nectar sipped', plantsGrown: 'Flowers grown from seed',
     plantsNow: 'Flowers in the garden', beesNow: 'Bees in the hive', beesHatched: 'Bees hatched', speciesFound: 'Species discovered',
     goldenFound: 'Golden flowers found', tickles: 'Flowers tickled', waters: 'Seedlings watered', rushes: 'Honey rushes', waspsShooed: 'Wasps shooed',
     waspsRobbed: 'Wasp robberies', butterflies: 'Butterflies tapped', rains: 'Rain showers', rainbows: 'Rainbows', nights: 'Nights seen',
     pondTaps: 'Pond splashes', frogTaps: 'Frog pokes', renames: 'Bees renamed', peps: 'Pep talks given', upgrades: 'Upgrade levels bought',
-    hiveTier: 'Boxes added to the hive', level: 'Level', playMins: 'Time played', landArea: 'Plots of land', seedsFlown: 'Seeds flown',
+    hiveTier: 'Boxes added to the hive', level: 'Highest level', playMins: 'Time played', landArea: 'Plots of land', seedsFlown: 'Seeds flown',
     maxBeeLvl: 'Highest bee level', prestiges: 'Colonies founded', offlineMins: 'Time away', stars: 'Wishes made', composted: 'Plants composted',
     planted: 'Seeds planted by hand', sessions: 'Visits',
   };
@@ -558,9 +570,10 @@ const UI = (() => {
         let dd = r.stat[k];
         if (!dd) {
           const sp = k.startsWith('grown_') && species(k.slice(6));
-          r.stats.append(h('dt', STAT[k] || (sp ? `${sp.name} grown` : k)), dd = r.stat[k] = h('dd'));
+          r.stats.append(h('dt', STAT[k] || (sp ? `${sp.name} grown from seed` : k)), dd = r.stat[k] = h('dd'));      // the flowers a garden starts with are not counted here
         }
-        put(dd, 'text', k.endsWith('Mins') ? span(G.stats[k] * 60) : Q.fmt(G.stats[k]));
+        const v = k === 'level' ? Math.max(G.stats.level, G.level) : G.stats[k];
+        put(dd, 'text', k.endsWith('Mins') ? span(v * 60) : Q.fmt(v));
       }
     }
   }
@@ -584,9 +597,12 @@ const UI = (() => {
     post(h('div.pop.t' + a.tier, h('span.medal', a.icon), h('div.grow', h('small', 'Trophy unlocked'), h('b', a.name), h('p', a.desc)),
       h('div.arw', h('span.rw', ic('honeyS', 's'), '+' + Q.fmt(a.honey)), h('span.rw', ic('xpS', 's'), '+' + Q.fmt(a.xp)))), 'pop', 2, 4800);
     fx(e.hHoneyPill, 'pop');
+    const row = VIEWS.ach.row && VIEWS.ach.row[a.id];
+    if (row) reward(row, a);                 // its row keeps what was actually paid
     if (cur === 'ach') showAch(); else { newTrophies++; badges(); }
   }
   const EVENTS = {      // kind (+ "Off" where the ending is news) → icon, headline, line
+    mote: ['star', 'Golden pollen drifting by · tap it!', 'Catch it for a Honey Rush'],      // no ending of its own: a catch brings 'rush', whose banner takes its place
     rush: ['star', 'Honey Rush · double honey!', 'Double honey while it lasts'],
     rain: ['rain', 'Rain · everything grows faster', 'The garden gets a free drink'],
     wasp: ['wasp', 'Wasp raid · tap it!', 'Tap the wasp to shoo it away'],
@@ -627,12 +643,23 @@ const UI = (() => {
     levelTimer = setTimeout(ACTS.unlevel, 3200);      // never in the way for longer than that; a tap sends it off sooner
     hud();
   }
+  /* a whole new garden (reset, import, new colony): once `run` has swapped it in, the news of the old one leaves the feed —
+     what `run` itself posted stays. Trophies travel with a new colony; otherwise their "not yet looked at" count starts over */
+  function swap(run, trophies) {
+    const old = e.feed.querySelectorAll('[data-a=dismiss]');
+    if (!run()) return false;
+    for (const el of old) el.remove();
+    clearTimeout(levelTimer);
+    e.lvlup.hidden = true;
+    if (!trophies) { newTrophies = 0; badges(); }
+    return true;
+  }
   /* a tap in the garden: on a bee or a plant → its card, on the hive → the shop, on nothing (null) → whatever is open closes */
   function onSelect(s) {                 // quiet: the engine already made its own tap sound
     if (!s) return close();
     if (!s.peek) return open(s.type, s.id, true);
     if (cur === 'plant') open('plant', s.id, true);     // a first tap on a flower only tickles it: a plant card follows along, a bee card bows out, the big panels stay
-    else if (cur === 'bee') close();
+    else if (cur === 'bee') close(true);                // …and leaves the flower marked, so the next tap on it opens its card
   }
   function onOffline(o) {
     if (!(o.honey >= 1)) return;
@@ -655,7 +682,7 @@ const UI = (() => {
     },
     tab: (id) => (cur === id ? close() : open(id)),
     close,
-    fit() { ACT.fit(); sfx('tap'); },
+    fit() { ACT.fit(); sfx('tap'); if (cur === 'bee') tickBee(); },      // recentring stops a follow: an open bee card shows it at once
     dismiss: (id, el) => dismiss(el),
     unlevel() {
       clearTimeout(levelTimer);
@@ -668,11 +695,11 @@ const UI = (() => {
     buy: (id, el) => bought(ACT.buy(id), el),
     plant(id, el) { if (!disabled(el) && ACT.plantMode(id)) sfx('tap'); else nope(el); },      // the engine answers with 'mode', which closes the panel
     unplant() { ACT.plantMode(null); sfx('tap'); },
-    prestige: (id, el) => ask(el, 'Leave this garden behind and start a new colony?', 'Swarm!', () => { if (ACT.prestige()) close(); else nope(el); }),
+    prestige: (id, el) => ask(el, 'Leave this garden behind and start a new colony?', 'Swarm!', () => { if (swap(() => ACT.prestige(), true)) close(); else nope(el); }),
     sort(key) {
       const r = VIEWS.bees;
       r.dir = r.sort === key ? -r.dir : key === 'name' || key === 'role' ? 1 : -1;      // words start A→Z, numbers biggest first
-      r.sort = key;
+      r.sort = key; r.due = 0;
       tickBees(); sfx('tap');
     },
     bee: (id) => open('bee', +id),
@@ -682,7 +709,11 @@ const UI = (() => {
       if (ACT.pep(VIEWS.bee.id)) fx(VIEWS.bee.pic, 'pop'); else nope(el);
       tickBee();
     },
-    follow(id, el) { if (ACT.follow(VIEWS.bee.id)) { sfx('tap'); fx(el, 'pop'); } else nope(el); },      // the camera lets go again on a drag or a recentre
+    follow(id, el) {                                   // a toggle. The camera also lets go by itself on a drag or a recentre
+      const b = VIEWS.bee.id;
+      if (ACT.follow(Q.following() === b ? 0 : b)) { sfx('tap'); fx(el, 'pop'); } else nope(el);
+      tickBee();                                       // the button says so at once, not at the next tick
+    },
     compost: (id, el) => ask(el.parentNode, 'Compost this plant for a little honey back?', 'Compost', () => {
       if (ACT.compost(VIEWS.plant.id)) { sfx('tap'); close(); } else nope(el);
     }),
@@ -693,6 +724,7 @@ const UI = (() => {
     px(i) { ACT.setting('px', +i); tickMenu(); sfx('tap'); },
     copy() {
       const r = VIEWS.menu, told = (ok) => { r.outMsg.textContent = ok ? 'Copied to the clipboard!' : 'Now copy the selected code by hand.'; };
+      r.out.value = ACT.exportSave();        // the page may have been open for a while: copy the garden as it is now
       r.out.focus(); r.out.setSelectionRange(0, r.out.value.length);      // selected either way, so copying by hand is one more tap
       try { navigator.clipboard.writeText(r.out.value).then(() => told(true), () => told(false)); } catch { told(false); }
     },
@@ -700,14 +732,14 @@ const UI = (() => {
       const r = VIEWS.menu, code = r.in.value.trim();
       if (!code) return nope(r.in);
       ask(el.parentNode, 'Replace this garden with the pasted one?', 'Load it', () => {
-        if (ACT.importSave(code)) { r.in.value = ''; close(); onToast({ text: 'Garden loaded. Welcome back!', icon: '📦', kind: 'good' }); }
+        if (swap(() => ACT.importSave(code))) { r.in.value = ''; close(); onToast({ text: 'Garden loaded. Welcome back!', icon: '📦', kind: 'good' }); }
         else { r.inMsg.textContent = 'That code does not look right.'; nope(r.in); }
       });
     },
     reset(id, el) {
       const r = VIEWS.menu;
       if (disabled(el)) return nope(r.word);
-      ACT.reset();
+      swap(() => ACT.reset());
       r.word.value = ''; el.setAttribute('aria-disabled', 'true');
       close(); onToast({ text: 'Fresh soil, fresh start.', icon: '🌱', kind: 'info' });
     },
@@ -728,7 +760,7 @@ const UI = (() => {
       else if (cur) close();
       else if (planting) ACTS.unplant();
     } else if (typing) return;
-    else if (k === ' ') ev.preventDefault();          // Space does nothing: no page scroll, no re-pressing a focused button
+    else if (k === ' ') { if (!ev.target.closest?.('button, claude-share')) ev.preventDefault(); }      // Space presses a focused button or switch, as Enter does; anywhere else it does nothing (no page scroll)
     else if (ev.repeat) return;
     else if (k === 'f') ACTS.fit();
     else if (KEYS[k]) ACTS.tab(KEYS[k]);
@@ -822,7 +854,7 @@ const UI = (() => {
     BUS.on('mode', onMode);
 
     hud(); badges();
-    const back = G.stats.sessions > 1;    // returning players get the slim card; 'offline' (if any) fills in its earnings
+    const back = G.stats.sessions > 1 || G.stats.playMins >= 1;    // returning players get the slim card; 'offline' (if any) fills in its earnings
     e.title.classList.toggle('back', back);
     e.tPitch.textContent = back ? `Welcome back! Queen ${G.queen} kept the hive humming.` : 'A tiny garden that grows itself, one bee at a time.';
     e.tPlay.textContent = back ? 'Continue' : 'Play';

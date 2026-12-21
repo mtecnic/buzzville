@@ -23,10 +23,10 @@ const Q = {
     return { id, name: DATA.upgrades[id].name, blurb: DATA.upgrades[id].blurb, lvl, max: u.max, cost: max ? null : upCost(id), unlock: u.lv, locked: G.level < u.lv, now: u.fx(lvl), next: max ? null : u.fx(lvl + 1) };
   }),
   species: () => SPIDS.map((id) => ({ id, name: DATA.species[id].name, blurb: DATA.species[id].blurb, unlock: SP[id].lv, locked: G.level < SP[id].lv, seen: G.seen[id] || 0, gold: !!G.seen['*' + id], seedCost: seedCost(id) })),
-  achievements: () => DATA.achievements.map((a) => ({
-    id: a.id, name: a.name, desc: a.desc, icon: a.icon, tier: a.tier, goal: a.goal, value: Math.floor(Math.min(a.goal, G.stats[a.stat] || 0)),
-    done: !!G.ach[a.id], at: G.ach[a.id] || 0, hidden: !!a.hidden, honey: achReward(a.tier)[0], xp: achReward(a.tier)[1],
-  })),
+  achievements: () => DATA.achievements.map((a) => {     // honey, xp: what it paid once won (older saves: the tier's floor), else what it would pay now
+    const done = !!G.ach[a.id], prize = done ? G.paid[a.id] || [CFG.ACH_HONEY[a.tier - 1], CFG.ACH_XP[a.tier - 1]] : achReward(a.tier);
+    return { id: a.id, name: a.name, desc: a.desc, icon: a.icon, tier: a.tier, goal: a.goal, value: Math.floor(Math.min(a.goal, G.stats[a.stat] || 0)), done, at: G.ach[a.id] || 0, hidden: !!a.hidden, honey: prize[0], xp: prize[1] };
+  }),
   beeRank: (b) => DATA.beeRanks[b.lvl - 1],
   beeThought(b) {       // changes every 20 s, stable in between
     const t = DATA.thoughts[(b.id * 7 + Math.floor(Date.now() / 20000)) % DATA.thoughts.length];
@@ -112,7 +112,7 @@ const ACT = {
   prestige() {          // the Queen swarms: fresh island, three veteran bees come along, Royal Combs boost everything
     if (!Q.canPrestige()) return false;
     const gain = Q.prestigeGain(), founders = [...G.bees].sort((a, b) => b.honey - a.honey).slice(0, 3), s = freshState();
-    Object.assign(s, { combs: G.combs + gain, honeyTotal: G.honeyTotal, ach: G.ach, seen: G.seen, set: G.set, stats: G.stats, nid: G.nid });
+    Object.assign(s, { combs: G.combs + gain, honeyTotal: G.honeyTotal, ach: G.ach, paid: G.paid, seen: G.seen, set: G.set, stats: G.stats, nid: G.nid });
     setState(s); G.stats.prestiges++; G.stats.planted0 = G.stats.planted;
     newGarden(founders); enter();
     sfx('prestige'); say('prestige', { name: G.queen, n: gain }, '👑', 'good');

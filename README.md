@@ -54,8 +54,13 @@ node dev/test/ui_flow.js
 ```
 
 ```bash
+node dev/test/view_input.js
+```
+
+```bash
 node dev/test/balance.js
 ```
 
 `engine_test.js` checks the simulation, saving and events; `ui_flow.js` walks the interface with real
-touch input; `balance.js` plays ten simulated hours and prints when each level lands.
+touch input; `view_input.js` covers zoom, pinch, pan and tap handling; `balance.js` plays ten simulated
+hours and prints when each level lands.

@@ -83,7 +83,6 @@ const { chromium } = require('playwright');
   // events → banner
   await ev(() => { ev.rain = 0; }); await pg.waitForTimeout(700);
   ok('rain banner', await ev(() => !!document.querySelector('#feed .ev.rain')), await ev(() => (document.querySelector('#feed .ev.rain') || {}).textContent));
-  await pg.screenshot({ path: 'flow_end.png' });
   ok('no page errors', errs.length === 0, errs.join('\n'));
   console.log(out.join('\n')); console.log(fails ? `\n${fails} FAILED` : '\nALL PASS');
   await br.close();

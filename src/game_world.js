@@ -385,6 +385,7 @@ function checkAch() {       // at most one per second so the pops never pile up
     if (G.ach[a.id] || !((G.stats[a.stat] || 0) >= a.goal)) continue;
     G.ach[a.id] = Date.now();
     const [honey, xp] = achReward(a.tier);
+    G.paid[a.id] = [honey, xp];
     earn(honey, true); addXp(xp / xpMul(), true); sfx('ach');
     BUS.emit('ach', { id: a.id, name: a.name, desc: a.desc, icon: a.icon, tier: a.tier, honey, xp });
     return;

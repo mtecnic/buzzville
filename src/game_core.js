@@ -72,7 +72,7 @@ const STATS = ['honeyTotal', 'honeyHeld', 'trips', 'nectar', 'plantsGrown', 'pla
 function freshState() {
   const s = {
     v: 1, honey: 0, honeyTotal: 0, xp: 0, level: 1, combs: 0, queen: pick(DATA.queenNames),
-    bees: [], plants: [], land: [], up: {}, stats: {}, ach: {}, seen: {},
+    bees: [], plants: [], land: [], up: {}, stats: {}, ach: {}, paid: {}, seen: {},        // ach: trophy id → when it was won · paid: → [honey, xp] it paid
     set: { sfx: .8, music: .5, cycle: true, px: 0, motion: true, hints: true },
     buff: { rush: 0, rain: 0, wasp: 0 }, day: .06, night: false, nid: 1, t: Date.now(), rate: 0, xpRate: 0,
   };
@@ -88,7 +88,7 @@ const r2 = (n) => Math.round(n * 100) / 100;
 function pack() {
   G.t = Date.now();
   const o = {};
-  for (const k of ['v', 'honey', 'honeyTotal', 'xp', 'level', 'combs', 'queen', 'up', 'stats', 'ach', 'seen', 'set', 'day', 'nid', 't', 'rate', 'xpRate']) o[k] = G[k];
+  for (const k of ['v', 'honey', 'honeyTotal', 'xp', 'level', 'combs', 'queen', 'up', 'stats', 'ach', 'paid', 'seen', 'set', 'day', 'nid', 't', 'rate', 'xpRate']) o[k] = G[k];
   o.ev = [ev.mote, ev.rain, ev.wasp].map(Math.round);       // time left until the next mote, shower and wasp, so short visits get their weather too
   o.land = G.land.map((l) => [Math.round(l.x), Math.round(l.y), l.r, l.b]);
   o.plants = G.plants.map((p) => [SPIDS.indexOf(p.sp), Math.round(p.x), Math.round(p.y), r2(p.g), Math.round(p.h), p.v, p.gold ? 1 : 0, p.pol, r2(p.nectar), p.id]);
@@ -106,6 +106,7 @@ function unpack(o) {
   for (const u of UPIDS) s.up[u] = int(o.up && o.up[u], 0, 0, CFG.UP[u].max);
   for (const k in o.stats || {}) if (Number.isFinite(o.stats[k])) s.stats[k] = Math.max(0, o.stats[k]);
   for (const k in o.ach || {}) if (o.ach[k]) s.ach[k] = n(o.ach[k], 1, 1, 1e15);
+  for (const k in o.paid || {}) if (Array.isArray(o.paid[k])) s.paid[k] = [Math.round(n(o.paid[k][0], 0, 0, 1e300)), Math.round(n(o.paid[k][1], 0, 0, 1e300))];
   for (const k in o.seen || {}) if (o.seen[k] > 0) s.seen[k] = n(o.seen[k], 1, 1, 1e15);
   const t = o.set || {};
   for (const k of ['sfx', 'music']) s.set[k] = n(t[k], s.set[k], 0, 1);
