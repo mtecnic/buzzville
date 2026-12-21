@@ -4,7 +4,7 @@ const KY = CFG.KY, TS = 128;                                              // gro
 const ZS = Array.from({ length: 22 }, (_, i) => 2 ** ((i - 12) / 6));     // zoom steps .25 … 2.83 (index 12 = 1)
 const cam = { x: 0, y: -170, zi: 12, auto: true, follow: 0, cx: 0, cy: 0 };      // cx,cy = buffer point where (x,y) shows: the middle of what the UI leaves free
 const pad = { t: 0, b: 0, r: 0, s: 0 };     // CSS px covered by the UI (ACT.inset)
-const tiles = new Map(), spriteSets = new Map();      // spriteSets: zoom step → its sprite cache. The last three stay, so zooming back and forth redraws nothing
+const tiles = new Map(), spriteSets = new Map();      // spriteSets: zoom step → its sprite cache. The last three stay, so zooming back and forth redraws no sprite (the ground tiles still rebuild)
 let sprites = new Map();
 let Z = 1, bw = 0, bh = 0, ps = 2, dpr = 1, ox = 0, oy = 0, frameN = 0, light = 1, wind = 1, slow = 0, settle = 0, psBoost = 0, sel = null, hover = null;
 const SPI = Object.fromEntries(SPIDS.map((s, i) => [s, i]));
@@ -131,11 +131,16 @@ function zoomTo(zi, px, py) {
   if (px === undefined) { px = cam.cx; py = cam.cy; }
   if (zi === zNow()) return;
   if (!G.set.motion) return setZoom(zi, px, py);
-  zPend = zi; zAx = px; zAy = py; zAt = performance.now() + 130;
-  const k = ZS[zi] / Z;
   cv.style.transformOrigin = `${px * ps / dpr}px ${py * ps / dpr}px`;
-  cv.style.transition = 'transform .12s ease-out'; cv.style.transform = `scale(${k})`;
-  if (k < .8) commitZoom();     // far out the shrunken frame would leave wide empty margins: redraw now
+  if (ZS[zi] < ZS[zNow()]) {    // zooming out: a shrunken frame would leave empty margins, so redraw now and ease the new, wider frame in from enlarged
+    commitZoom();
+    const old = Z; setZoom(zi, px, py);
+    cv.style.transition = 'none'; cv.style.transform = `scale(${old / Z})`; void cv.offsetWidth;
+    cv.style.transition = 'transform .12s ease-out'; cv.style.transform = 'none';
+    return;
+  }
+  zPend = zi; zAx = px; zAy = py; zAt = performance.now() + 130;
+  cv.style.transition = 'transform .12s ease-out'; cv.style.transform = `scale(${ZS[zi] / Z})`;
 }
 function commitZoom(drop) {     // drop = forget the pending step instead of taking it
   if (zPend < 0) return;
@@ -149,6 +154,7 @@ function fitZoom() {            // largest zoom step that shows the whole garden
   return i > cam.zi && zf < ZS[cam.zi + 1] * 1.06 ? cam.zi : i;
 }
 function updateCam(dt) {
+  if (zPend >= 0 && performance.now() >= zAt) commitZoom();     // first: it moves the camera to hold its anchor, and the easing below must start from there
   let tx = cam.x, ty = cam.y;
   const b = cam.follow && G.bees.find((q) => q.id === cam.follow);
   if (b) { if (b.st !== 'rest') { tx = b.x; ty = b.y - b.z / KY; } }
@@ -162,7 +168,6 @@ function updateCam(dt) {
     }
     tx = (land.x0 + land.x1) / 2; ty = (land.y0 + land.y1) / 2 - 185;      // 185 wu of headroom for the tallest flowers
   }
-  if (zPend >= 0 && performance.now() >= zAt) commitZoom();
   const k = 1 - Math.exp(-dt * 3.5), u = dpr / ps;
   cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
   cam.cx += ((bw - pad.r * u) / 2 - cam.cx) * k; cam.cy += ((bh + (pad.t - pad.b - pad.s) * u) / 2 - cam.cy) * k;
@@ -214,6 +219,10 @@ function drawEnt(e) {
       const sx = X(e.x), sy = Y(e.y, e.z);
       if (sx < -12 || sx > bw + 12 || sy < -12 || sy > bh + 12) return;
       const crawl = e.st === 'sip' || e.walk > 0, pose = crawl ? 2 : (((frameN >> 1) + e.id) & 1) + (e.load ? 3 : 0);
+      if (G.buff.rush > 0 && !crawl && ((frameN >> 2) + e.id) & 1) {       // Honey Rush: a gold twinkle in every flying bee's wake
+        const tx = sx - e.dir * Math.round(6 * Z), r = Math.max(1, Math.round(Z));
+        ctx.fillStyle = '#ffe27a'; ctx.fillRect(tx - r, sy, r * 2 + 1, 1); ctx.fillRect(tx, sy - r, 1, r * 2 + 1);
+      }
       put(beeSpr(e.gold ? 5 : KIND[e.role], pose, e.dir), sx, sy + (e.boop > 0 ? -Math.round(Math.sin(e.boop * 16) * 3) : 0));
       if (sel === e) marker(sx, sy - Math.round(7 * Z) - 2);
       return;
@@ -243,7 +252,7 @@ function drawShadows() {        // one path, one fill: overlapping shadows never
   const blob = (x, y, rx, ry) => { if (x > -rx && x < bw + rx && y > -ry && y < bh + ry) { ctx.moveTo(x + rx, y); ctx.ellipse(x, y, rx, ry, 0, 0, 6.2832); } };
   for (const e of ents) {
     if (e.k === 0) {
-      const f = ART.flora[e.sp], bx = X(e.x), by = Y(e.y, 0), m = (e.hs * .45 + f.headR) * Z + 4;
+      const f = ART.flora[e.sp], bx = X(e.x), by = Y(e.y, 0), m = (e.hs * .45 + f.headR * 1.2) * Z + 4;
       if (bx < -m || bx > bw + m || by < -m || by > bh + m) continue;
       if (!f.h[1]) { blob(X(e.x + f.headR * .3 * e.g), by, f.headR * .85 * e.g * Z, f.headR * .4 * e.g * Z); continue; }
       const hx = X(e.x + e.hs * .4), hy = Y(e.y - e.hs * .2, 0), R = f.headR * (.25 + .11 * e.bq) * Z;
@@ -348,7 +357,7 @@ cv.addEventListener('pointerdown', (e) => {
   if ((e.pointerType === 'mouse' && e.button !== 0) || ptrs.size >= 2) return;      // main button only; a third finger is ignored
   cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, toBuf(e));
   if (ptrs.size === 1) { moved = 0; downP = toBuf(e); downAt = performance.now(); cv.style.cursor = 'grabbing'; }
-  else { pinch = span(); moved = 99; cam.auto = false; cam.follow = 0; }
+  else { pinch = span(); moved = 99; cam.auto = false; }
 });
 cv.addEventListener('pointermove', (e) => {
   const p = toBuf(e), o = ptrs.get(e.pointerId);
@@ -356,9 +365,9 @@ cv.addEventListener('pointermove', (e) => {
   if (!o) return;
   ptrs.set(e.pointerId, p);
   if (ptrs.size === 2) {
-    cam.x -= (p[0] - o[0]) / (2 * Z); cam.y -= (p[1] - o[1]) / (2 * KY * Z);       // the pair's midpoint drags the view (a pure pinch cancels out)
+    if (!cam.follow) { cam.x -= (p[0] - o[0]) / (2 * Z); cam.y -= (p[1] - o[1]) / (2 * KY * Z); }       // the pair's midpoint drags the view (a pure pinch cancels out)
     const d = span(), [a, b] = [...ptrs.values()];
-    if (d > pinch * 1.12 || d < pinch * .89) { zoomTo(zNow() + (d > pinch ? 1 : -1), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); pinch = d; }
+    if (d > pinch * 1.12 || d < pinch * .89) { cam.follow ? zoomTo(zNow() + (d > pinch ? 1 : -1)) : zoomTo(zNow() + (d > pinch ? 1 : -1), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); pinch = d; }     // a followed bee stays in the middle
     return;
   }
   moved = Math.max(moved, Math.hypot(p[0] - downP[0], p[1] - downP[1]));       // distance from where the finger landed: a wobble is still a tap
@@ -375,7 +384,7 @@ cv.addEventListener('pointerleave', () => { hover = null; });
 cv.addEventListener('wheel', (e) => {
   e.preventDefault();
   wheelAcc += e.deltaY * (e.deltaMode ? 30 : 1);
-  if (Math.abs(wheelAcc) >= 60) { const [x, y] = toBuf(e); cam.auto = false; cam.follow = 0; zoomTo(zNow() + (wheelAcc < 0 ? 1 : -1), x, y); wheelAcc = 0; }
+  if (Math.abs(wheelAcc) >= 60) { const [x, y] = toBuf(e), zi = zNow() + (wheelAcc < 0 ? 1 : -1); cam.auto = false; cam.follow ? zoomTo(zi) : zoomTo(zi, x, y); wheelAcc = 0; }
 }, { passive: false });
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('gesturestart', (e) => e.preventDefault());       // iOS Safari: never pinch-zoom the page itself

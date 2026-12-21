@@ -65,7 +65,7 @@ function decorate(s, i) {
 function decorOk(e) { const f = field(e.x, e.y); e.ok = f > CFG.T1 * 1.05 && f < CFG.T2 * 1.1 && pondAt(e.x, e.y) < .15 && !nearHive(e.x, e.y, 0); }
 
 /* ── plants ── */
-const plantCap = () => Math.min(CFG.MAXPLANTS, Math.round(16 + 9 * G.level + .35 * G.level * G.level));
+const plantCap = () => Math.min(CFG.MAXPLANTS, Math.round((16 + 9 * G.level + .35 * G.level * G.level) * (1 + .012 * G.up.soil + .03 * G.up.pond)));     // good soil and more water make room
 const beeCap = () => Math.min(CFG.MAXBEES, 8 + 10 * G.up.super + G.level);
 const seedNeed = () => Math.max(2, Math.round((1 + G.plants.length / 8) * (1 - .05 * G.up.seeds)));
 const honeyMul = () => (1 + .15 * G.up.nectar) * (1 + .15 * G.combs) * (G.buff.rush > 0 ? 2 : 1);     // a Royal Comb = +15 % honey and XP for good
@@ -145,11 +145,25 @@ function pollinate(p, n, bee) {
   if (crowd(sp) > G.plants.length * clamp(1.5 / u.length, .14, .75)) sp = rare();     // …and no species may crowd out the rest
   const [x, y, z] = perch(p);
   let gold = Math.random() < 1.5 ** G.up.luck / 160;
-  if (gold) { let n = 0; for (const q of G.plants) n += q.gold; gold = n < 3 + G.plants.length * .05; }      // golden blooms are never replaced, so they stay a rare sight by number
+  const lasts = (q) => q.g >= 1 && !q.out && q !== sel && !(q.tk > 0) && !blocksView(q.x, q.y, sp);       // lasts: may give its place to a seed of sp (never the marked flower or one just tickled)
+  if (gold) {         // golden blooms are never crowded out by ordinary seeds, so they are kept rare by number: once there are enough, a new one takes an old one's place
+    const g = G.plants.filter((q) => q.gold);
+    if (g.length >= 3 + G.plants.length * .05) {
+      const v = g.filter(lasts)[0];
+      if (v) { v.out = true; return launchSeed(x, y, z, v.x, v.y, sp, true, v); }
+      gold = false;
+    }
+  }
   if (full) {         // garden at capacity: it renews itself. A seed takes the place of an old flower — one of a more crowded species, or now and then any…
-    let v = null;
-    for (let i = 0; i < 8; i++) { const q = pick(G.plants); if (q.g >= 1 && !q.gold && !q.out && !blocksView(q.x, q.y, sp) && Math.hypot(q.x - p.x, q.y - p.y) < 420 && (!v || crowd(q.sp) > crowd(v.sp))) v = q; }
-    if (sown && v && (crowd(sp) + 2 < crowd(v.sp) || Math.random() < .2)) {
+    let v = null, any = null;
+    for (let i = 0; i < 8; i++) {
+      const q = pick(G.plants);
+      if (q.gold || !lasts(q) || Math.hypot(q.x - p.x, q.y - p.y) > 420) continue;
+      if (!any && (tallOf(q.sp) < 150 || Math.random() < .25)) any = q;      // the giants are the garden's landmarks: they go less often
+      if (!v || crowd(q.sp) > crowd(v.sp)) v = q;
+    }
+    if (!(v && crowd(sp) + 2 < crowd(v.sp))) v = Math.random() < .12 ? any : null;
+    if (sown && v) {
       const edge = G.stats.landArea < 60 + G.level && Math.random() < .35 && seedSpot(p, sp, 1.6);     // …and some settle at the island's edge instead, so the patch keeps creeping outward, level by level
       v.out = true;
       return launchSeed(x, y, z, edge ? edge[0] : v.x, edge ? edge[1] : v.y, sp, gold, v);
@@ -503,7 +517,7 @@ function updateDay(dt) {
 /** 1 = full day … 0 = deep night */
 function daylight() { const d = G.day; return d < .62 ? 1 : d < .72 ? 1 - (d - .62) / .1 : d < .92 ? 0 : (d - .92) / .08; }
 
-const HINTS = [[10, 'Tap a flower to tickle out extra pollen', '👆'], [40, 'Tap a seedling to water it — it grows faster', '💧'],
+const HINTS = [[10, 'Tap a flower to tickle out extra pollen', '👆'], [40, 'Tap a seedling to water it — it grows faster', '💧'], [65, 'Tap a marked flower again to open its card', '🌼'],
   [90, 'Honey buys bees and upgrades — open the Hive', '🍯'], [150, 'Tap any bee to meet her', '🐝'], [240, 'Drag to look around, pinch or scroll to zoom', '🔍']];
 
 /* ── one simulation step ── */
@@ -524,7 +538,12 @@ function update(dt) {
     const s = seeds[i]; s.u += dt / s.T;
     const u = Math.min(1, s.u);
     s.x = lerp(s.fx, s.tx, u); s.y = lerp(s.fy, s.ty, u); s.z = s.fz * (1 - u) + Math.sin(Math.PI * u) * 60;
-    if (s.u >= 1) { seeds.splice(i, 1); if (s.over && !s.over.dead) removePlant(s.over); sprout(s.sp, s.tx, s.ty, s.gold); }
+    if (s.u >= 1) {
+      seeds.splice(i, 1);
+      const v = s.over;
+      if (v && !v.dead) { const [x, y, z] = perch(v), n = tallOf(v.sp) > 100 ? 14 : 6; puff(x, y, z, n, '#f6e7b8', 46, .9, 70); puff(x, y, z * .5, n >> 1, ART.flora[v.sp].stem[1], 30, .7, 90); removePlant(v); }      // the old bloom scatters its petals
+      sprout(s.sp, s.tx, s.ty, s.gold);
+    }
   }
   for (let i = parts.length - 1; i >= 0; i--) {
     const p = parts[i]; p.t += dt;
@@ -569,6 +588,7 @@ function buildWorld() {     // (re)create every runtime structure from G
   land.x0 = land.y0 = 1e9; land.x1 = land.y1 = -1e9; land.dirty = true; rainbowT = 0;
   rateAcc = xpAcc = hivePop = 0; ev.capLv = 0;
   [ev.mote, ev.rain, ev.wasp] = G.ev0 || [50, 260, 230]; delete G.ev0;      // a loaded garden picks its event clocks up where it left them
+  ev.hint = HINTS.filter((h) => G.stats.playMins * 60 >= h[0]).length;      // …and does not hear the first-visit hints again
   G.night = G.set.cycle && daylight() < .3;        // not saved: without this every load after dusk would count as a new nightfall
   setPond();
   G.land.forEach((s, i) => { hashLand(s); decorate(s, i + 1); });

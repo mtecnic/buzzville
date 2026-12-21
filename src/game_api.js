@@ -68,6 +68,7 @@ const ACT = {
         puff(p.x, p.y, 4, 6, '#d8ecf5', 26, .5, 80); removePlant(p);
         if (s) launchSeed(p.x, p.y, 8, s[0], s[1], p.sp, p.gold); else earn(seedCost(p.sp) * .25, true);
       }
+      for (let i = seeds.length - 1; i >= 0; i--) { const s = seeds[i]; if (pondAt(s.tx, s.ty) > .2) { if (s.over) s.over.out = false; seeds.splice(i, 1); } }       // seeds in the air that would now land in it
       for (const p of G.plants) p.wet = Math.hypot(p.x - CFG.POND[0], p.y - CFG.POND[1]) < 150 + 40 * G.up.pond;
       spawnWildlife();
     }
@@ -101,8 +102,9 @@ const ACT = {
     try { o = JSON.parse(decodeURIComponent(escape(atob(String(str).trim())))); } catch (e) { return false; }
     if (!o || o.v !== 1 || !Array.isArray(o.plants) || !Array.isArray(o.bees) || !Array.isArray(o.land)) return false;
     const back = pack();
+    try { unpack(o); } catch (e) { return false; }       // refused before anything changed: the running garden is untouched
     let ok = true;
-    try { unpack(o); buildWorld(); } catch (e) { ok = false; unpack(back); buildWorld(); }      // a code that cannot be built leaves the running garden as it was
+    try { buildWorld(); } catch (e) { ok = false; unpack(back); buildWorld(); }      // could not be built: back to the garden as it was
     enter();
     return ok;
   },
@@ -213,7 +215,10 @@ function plantAt(x, y) {
   const sp = mode.plant, cost = seedCost(sp);
   if (G.plants.length + seeds.length >= plantCap()) { if (ev.cap <= 0) { ev.cap = 4; say('cap', { n: plantCap() }, '🌱', 'info'); } return deny(); }
   if (G.honey < cost) { toast(`A ${DATA.species[sp].name} seed costs ${fmt(cost)} honey`, '🍯', 'warn'); return deny(); }
-  if (!spotOk(x, y, sp, .07)) { if (ev.crowd <= 0) { ev.crowd = 3; toast('No room right there — try a clear patch near the garden', '🌱', 'info'); } return deny(); }
+  if (!spotOk(x, y, sp, .07)) {
+    if (ev.crowd <= 0) { ev.crowd = 3; toast(blocksView(x, y, sp) ? 'Too tall for that spot — it would hide the hive or the pond. Try further back or to the side' : 'No room right there — try a clear patch near the garden', '🌱', 'info'); }
+    return deny();
+  }
   G.honey -= cost; G.stats.planted++;
   sprout(sp, x, y, false);
 }
@@ -256,14 +261,13 @@ const ENGINE = {
   boot(hot) {
     let o = (hot && hot.v === 1 && hot.plants ? hot : null) || loadSaved();
     if (o) try { unpack(o); buildWorld(); } catch (e) {      // an unreadable save is set aside, not lost, and a fresh garden starts
-      try { localStorage.setItem(CFG.SAVE + '-unread', JSON.stringify(o)); } catch (e2) { /* no storage */ }
-      o = null;
+      shelve(o); o = null;
     }
     if (!o) { setState(freshState()); newGarden(); }
     if (!o || Date.now() - G.t > 30 * 60e3) G.stats.sessions++;       // a visit, not a page reload
     const gone = o ? away((Date.now() - G.t) / 1000) : null;
     resize();
-    cam.zi = 0; cam.zi = fitZoom(); Z = ZS[cam.zi]; cam.x = (land.x0 + land.x1) / 2; cam.y = (land.y0 + land.y1) / 2 - 185;
+    cam.zi = 0; cam.zi = fitZoom(); Z = ZS[cam.zi]; useSprites(cam.zi); cam.x = (land.x0 + land.x1) / 2; cam.y = (land.y0 + land.y1) / 2 - 185;
     BUS.emit('ready');
     if (gone && gone.secs >= 60) BUS.emit('offline', gone);
     document.addEventListener('visibilitychange', () => {

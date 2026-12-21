@@ -30,12 +30,12 @@ const CFG = {
     wings:   { lv: 2,  max: 12, base: 25,  mul: 1.9,  fx: l => `+${l * 7}% speed` },
     super:   { lv: 3,  max: 6,  base: 90,  mul: 4.2,  fx: l => `+${l * 10} bees` },
     baskets: { lv: 4,  max: 8,  base: 70,  mul: 2.8,  fx: l => `${1 + l} nectar per trip` },
-    soil:    { lv: 4,  max: 10, base: 50,  mul: 2.1,  fx: l => `+${l * 15}% growth` },
+    soil:    { lv: 4,  max: 10, base: 50,  mul: 2.1,  fx: l => `+${l * 15}% growth, +${(l * 1.2).toFixed(l % 5 ? 1 : 0)}% room` },
     nectar:  { lv: 5,  max: 20, base: 45,  mul: 1.75, fx: l => `+${l * 15}% honey` },
     larder:  { lv: 5,  max: 5,  base: 150, mul: 3.5,  fx: l => `${2 + l * 2} h offline` },
     bloom:   { lv: 6,  max: 10, base: 80,  mul: 2.1,  fx: l => `+${l * 12}% refill` },
     guard:   { lv: 6,  max: 3,  base: 240, mul: 5,    fx: l => (l ? `guards react in ${[0, 5, 2.5, 0][l]} s` : 'no patrol') },
-    pond:    { lv: 7,  max: 4,  base: 320, mul: 6,    fx: l => `+${l * 20}% growth near water` },
+    pond:    { lv: 7,  max: 4,  base: 320, mul: 6,    fx: l => `+${l * 20}% growth near water, +${l * 3}% room` },
     jelly:   { lv: 8,  max: 10, base: 220, mul: 2.4,  fx: l => `+${l * 10}% XP` },
     seeds:   { lv: 9,  max: 10, base: 180, mul: 2.3,  fx: l => `-${l * 5}% visits per seed` },
     luck:    { lv: 12, max: 5,  base: 600, mul: 4,    fx: l => `×${(1.5 ** l).toFixed(1)} golden odds` },
@@ -54,7 +54,7 @@ const smooth = (t) => t * t * (3 - 2 * t);
 function fmt(n) {
   if (n < 1000) return String(Math.floor(n));
   const u = ['k', 'M', 'B', 'T', 'Q'], e = Math.min(u.length, Math.floor(Math.log10(n) / 3)), v = n / 10 ** (e * 3);
-  return (v < 10 ? Math.floor(v * 100) / 100 : v < 100 ? Math.floor(v * 10) / 10 : Math.floor(v)).toFixed(v < 10 ? 2 : v < 100 ? 1 : 0) + u[e - 1];     // floors, so 9,999 reads 9.99k and never 10.00k
+  return (v < 10 ? Math.floor(v * 100 + 1e-9) / 100 : v < 100 ? Math.floor(v * 10 + 1e-9) / 10 : Math.floor(v + 1e-9)).toFixed(v < 10 ? 2 : v < 100 ? 1 : 0) + u[e - 1];     // floors, so 9,999 reads 9.99k and never 10.00k (the epsilon keeps 2,300 at 2.30k)
 }
 
 const BUS = (() => {
@@ -98,7 +98,7 @@ function pack() {
 /** state from a saved object. Every value is coerced and clamped on the way in: a damaged or doctored save may lose detail, but never yields a state the game cannot run. Throws if there is no garden in it */
 function unpack(o) {
   const s = freshState(), n = (v, d, lo, hi) => (Number.isFinite(+v) && v !== null && v !== '' ? clamp(+v, lo, hi) : d), int = (v, d, lo, hi) => Math.round(n(v, d, lo, hi));
-  const str = (v, d, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : d), fin = (a) => Array.isArray(a) && a.every((v, i) => i > 3 || Number.isFinite(v));
+  const str = (v, d, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : d), fin = (a, at) => Array.isArray(a) && a.every((v, i) => i > 3 || Number.isFinite(v)) && Math.abs(a[at]) <= 2e4 && Math.abs(a[at + 1]) <= 2e4;      // rows whose first numbers are finite and whose x,y (at index at) lie on a plausible island
   for (const k of ['honey', 'honeyTotal', 'xp', 'rate', 'xpRate']) s[k] = n(o[k], 0, 0, 1e300);
   s.level = int(o.level, 1, 1, CFG.MAXLV); s.combs = int(o.combs, 0, 0, 1e6); s.queen = str(o.queen, s.queen, 40);
   s.day = n(o.day, s.day, 0, .9999); s.t = n(o.t, Date.now(), 0, 1e15);
@@ -111,8 +111,8 @@ function unpack(o) {
   for (const k of ['sfx', 'music']) s.set[k] = n(t[k], s.set[k], 0, 1);
   for (const k of ['cycle', 'motion', 'hints']) if (typeof t[k] === 'boolean') s.set[k] = t[k];
   s.set.px = int(t.px, 0, 0, 2);
-  s.land = (o.land || []).filter((a) => fin(a) && a[2] > 0 && a[2] <= 400).slice(0, 4000).map(([x, y, r, b]) => ({ x, y, r, b: n(b, 1, .1, 50), w: n(b, 1, .1, 50) }));
-  s.plants = (o.plants || []).filter((a) => fin(a) && SPIDS[a[0]]).slice(0, CFG.MAXPLANTS).map(([si, x, y, g, h, v, gold, pol, nectar, id]) =>
+  s.land = (o.land || []).filter((a) => fin(a, 0) && a[2] > 0 && a[2] <= 400).slice(0, 4000).map(([x, y, r, b]) => ({ x, y, r, b: n(b, 1, .1, 50), w: n(b, 1, .1, 50) }));
+  s.plants = (o.plants || []).filter((a) => fin(a, 1) && SPIDS[a[0]]).slice(0, CFG.MAXPLANTS).map(([si, x, y, g, h, v, gold, pol, nectar, id]) =>
     ({ id: int(id, 0, 0, 1e15), sp: SPIDS[si], x, y, g: n(g, 1, 0, 1), h: n(h, 0, 0, 400), v: int(v, 0, 0, 2), gold: !!gold, pol: int(pol, 0, 0, 1e6), nectar: n(nectar, 0, 0, SP[SPIDS[si]].cap) }));
   s.bees = (o.bees || []).filter(Array.isArray).slice(0, CFG.MAXBEES).map(([id, name, role, lvl, xp, trips, honey, pol, dist, born, quirk, fav, gold]) =>
     ({ id: int(id, 0, 0, 1e15), name: str(name, 'Bee', 16), role: ['forager', 'scout', 'gardener', 'guard'].includes(role) ? role : 'forager', lvl: int(lvl, 1, 1, DATA.beeRanks.length), xp: n(xp, 0, 0, 1e300),
@@ -127,5 +127,10 @@ function save() {
   try { localStorage.setItem(CFG.SAVE, JSON.stringify(pack())); } catch (e) { /* storage may be unavailable; the game still runs */ }
 }
 function loadSaved() {
-  try { const o = JSON.parse(localStorage.getItem(CFG.SAVE)); return o && o.v === 1 && o.plants ? o : null; } catch (e) { return null; }
+  let raw = null;
+  try { raw = localStorage.getItem(CFG.SAVE); const o = JSON.parse(raw); if (o && o.v === 1 && o.plants) return o; } catch (e) { /* unreadable, or no storage */ }
+  shelve(raw);
+  return null;
 }
+/** a save that cannot be used is set aside before the next autosave writes over it */
+function shelve(raw) { if (raw) try { localStorage.setItem(CFG.SAVE + '-unread', typeof raw === 'string' ? raw : JSON.stringify(raw)); } catch (e) { /* no storage */ } }

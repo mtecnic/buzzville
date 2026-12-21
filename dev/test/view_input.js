@@ -9,6 +9,8 @@ const { chromium } = require('playwright');
   await ev(() => { document.querySelector('#tPlay').click(); G.set.cycle = false; });
   await pg.waitForTimeout(800);
   const out = []; const ok = (n, c, x = '') => out.push(`${c ? 'PASS' : 'FAIL'}  ${n} ${x}`);
+  const keyed = () => ev(() => spriteSets.get(cam.zi) === sprites && spriteSets.size <= 3 && [...sprites.values()].every(q => q.c.width > 0));
+  ok('sprite cache belongs to the zoom step shown (after boot)', await keyed(), await ev(() => cam.zi));
   const cdp = await ctx.newCDPSession(pg);
   const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], i) => ({ x, y, id: i })) });
   // wheel: zoom is pending (CSS scale) and commits after it rests
@@ -56,6 +58,21 @@ const { chromium } = require('playwright');
   ok('right click is not a tap', await ev((t) => G.stats.tickles === t, t1));
   await pg.mouse.click(p[0], p[1]); await pg.waitForTimeout(100);
   ok('left click is', await ev((t) => G.stats.tickles === t + 1, t1));
+  // through every zoom step and back: the cache follows, nothing evicted is drawn, the canvas is never left scaled
+  let good = true;
+  for (const d of [...Array(21).fill(1), ...Array(21).fill(-1)]) { await ev((d) => { cam.auto = false; zoomTo(zNow() + d); }, d); await pg.waitForTimeout(170); good = good && await keyed() && await ev(() => zPend === -1); }
+  await pg.waitForTimeout(300);
+  ok('all 22 zoom steps and back: cache keyed, transform cleared', good && await ev(() => cv.style.transform === 'none'), await ev(() => JSON.stringify([cam.zi, spriteSets.size, cv.style.transform])));
+  // zooming out never shows the canvas smaller than the page
+  await ev(() => { setZoom(14); }); await pg.waitForTimeout(200);
+  await pg.mouse.move(700, 500); await pg.mouse.wheel(0, 120); await pg.waitForTimeout(30);
+  ok('zoom out: frame never below 1:1', await ev(() => { const m = /scale\(([\d.]+)\)/.exec(cv.style.transform); return !m || +m[1] >= 1; }), await ev(() => cv.style.transform));
+  await pg.waitForTimeout(400);
+  // a followed bee stays followed through a wheel zoom
+  await ev(() => { ACT.fit(); }); await pg.waitForTimeout(600);
+  const fid = await ev(() => { const b = window.__b[0]; G.bees.push(...window.__b); critters.push(...window.__c); ACT.follow(b.id); return b.id; });
+  await pg.mouse.wheel(0, -240); await pg.waitForTimeout(500);
+  ok('wheel zoom keeps following the bee', await ev((id) => cam.follow === id, fid));
   ok('no page errors', !errs.length, errs.join('\n'));
   console.log(out.join('\n')); await br.close();
 })();

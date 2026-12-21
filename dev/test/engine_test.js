@@ -78,10 +78,17 @@ const { chromium } = require('playwright');
   });
   ok('reset → fresh garden', rt.fresh); ok('export/import round trip', rt.okImp && rt.same, `save ${rt.kb} KB`); ok('import rejects garbage', rt.bad);
   ok('imported garden is drawn and alive', rt.drawn && rt.alive, JSON.stringify([rt.drawn, rt.alive]));
+  ok('a refused code leaves the running garden untouched', await ev(() => {
+    const o = JSON.parse(JSON.stringify(pack())); o.land = []; const code = btoa(JSON.stringify(o));
+    ENGINE.simulate(8); const fly = G.bees.filter(b => b.st !== 'rest').length; let events = 0; BUS.on('select', () => events++);
+    const okd = ACT.importSave(code);
+    return okd === false && fly > 0 && G.bees.filter(b => b.st !== 'rest').length === fly && events === 0;
+  }));
+  ok('numbers read right at the edges', await ev(() => [[999, '999'], [1000, '1.00k'], [2300, '2.30k'], [1150, '1.15k'], [9999, '9.99k'], [99950, '99.9k'], [999999, '999k'], [1e6, '1.00M'], [2.5e15, '2.50Q']].every(([n, t]) => fmt(n) === t)));
   ok('doctored saves are tamed or refused, never fatal', await ev(() => {
     const enc = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o)))), base = () => JSON.parse(JSON.stringify(pack())), out = [];
     const tries = [(o) => { o.level = 1e9; }, (o) => { o.up.super = 1e6; }, (o) => { o.set.px = 7; }, (o) => { o.bees[0][2] = 'wizard'; o.bees[0][11] = 'triffid'; }, (o) => { o.honey = 'lots'; o.day = 'noon'; },
-      (o) => { o.plants = Array.from({ length: 5000 }, (_, i) => [0, i, i, 1, 100, 0, 0, 0, 1, i + 1]); }, (o) => { o.land = []; }, (o) => { o.bees = []; }, (o) => { o.land = [[NaN, 0, 100, 3]]; }];
+      (o) => { o.plants = Array.from({ length: 5000 }, (_, i) => [0, i, i, 1, 100, 0, 0, 0, 1, i + 1]); }, (o) => { o.land = []; }, (o) => { o.bees = []; }, (o) => { o.land = [[NaN, 0, 100, 3]]; }, (o) => { o.land = [[1e9, 0, 100, 1]]; }];
     for (const f of tries) {
       const o = base(); f(o); const before = G.plants.length; const okd = ACT.importSave(enc(o));
       update(.05); render();
