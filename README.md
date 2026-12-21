@@ -10,8 +10,9 @@ network, no install. Progress saves in the browser.
 ## How it plays
 
 - **Watch** — bees leave the hive, sip, carry nectar home. Honey buys more bees and upgrades.
-- **Tap** — tickle a bloom for extra pollen, water a seedling, meet any bee (rename her, give her a pep
-  talk, follow her), splash the pond, catch golden pollen motes, shoo wasps, wish on shooting stars.
+- **Tap** — tickle a bloom for extra pollen (tap it again for its card), water a seedling, meet any bee
+  (rename her, give her a pep talk, follow her), splash the pond, catch golden pollen motes, shoo wasps,
+  wish on shooting stars.
 - **Grow** — 40 levels unlock 13 flower species, 12 upgrades, rain and rainbows, night and fireflies, a
   taller hive, and finally a New Colony (prestige).
 - **Collect** — an almanac of flowers (with rare golden mutations) and a full achievement table.
@@ -39,3 +40,22 @@ node build.mjs
 
 The ground is a sum of soft kernels (one per patch of land); the island is wherever that field is high
 enough, painted into lazily built 128 px tiles that only repaint the pixels a new flower changes.
+
+## Tests
+
+Playwright scripts drive the built page in headless Chromium:
+
+```bash
+node dev/test/engine_test.js
+```
+
+```bash
+node dev/test/ui_flow.js
+```
+
+```bash
+node dev/test/balance.js
+```
+
+`engine_test.js` checks the simulation, saving and events; `ui_flow.js` walks the interface with real
+touch input; `balance.js` plays ten simulated hours and prints when each level lands.

@@ -1,5 +1,12 @@
 # Buzzville — build contract
 
+> This is the brief the modules were built from. Where it and the code differ, the code wins. Since it was
+> written: the engine (`src/game.js` here) became `game_core.js`, `game_world.js`, `game_view.js` and
+> `game_api.js`; `select` events for plants carry `peek: true` on a first tap (tickle only) and no `peek` on
+> a second tap (open the card); `event` payloads carry a `text` line; `ACT.inset(top, bottom, right, sheet)`
+> tells the camera what the interface covers and `ACT.deselect()` drops the selection; `Q.seedNeed()`,
+> `Q.nectarCap(species)` and `Q.species()[i].gold` exist; land area tops out near 70, not 400.
+
 Buzzville is a cozy idle garden game shipped as ONE self-contained `index.html` (no network, no
 libraries, no external fonts/images). It opens on the diorama from the reference video and grows from
 there: bees carry nectar to the hive (honey + XP), every visit pollinates, pollinated flowers throw
