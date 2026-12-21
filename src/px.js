@@ -190,7 +190,7 @@ const PX = (() => {
 /* Palette sampled from the reference diorama. Art modules should start from these. */
 const PAL = {
   soil: '#95653e', soilLt: '#a06f45', soilDk: '#7d5433', dry: '#8c8446',
-  grass: '#86a158', grassLt: '#9bb568', grassDk: '#6c8a44', tuft: '#57772f', tuftDk: '#2f4f22',
+  grass: '#7f9847', grassLt: '#93a953', grassDk: '#67843c', tuft: '#57772f', tuftDk: '#2f4f22',
   shadow: '#1a1c08',
   stem: '#2e5b2e', stemLt: '#3b7038', stemDk: '#1c391b', leaf: '#558538', leafLt: '#6f9c48', leafDk: '#29401d',
   petal: '#ecb72d', petalOr: '#eba022', petalLt: '#f6dd88', petalDk: '#bd8319',

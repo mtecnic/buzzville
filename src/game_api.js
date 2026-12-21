@@ -1,6 +1,6 @@
 /* Buzzville · engine API — queries (Q), actions (ACT), tap handling, boot and the frame loop */
 const upCost = (id) => Math.round(CFG.UP[id].base * CFG.UP[id].mul ** G.up[id]);
-const seedCost = (id) => Math.round(SP[id].cost * (1 + G.stats.planted * .04));
+const seedCost = (id) => Math.round(SP[id].cost * (1 + (G.stats.planted - (G.stats.planted0 || 0)) * .04));      // dearer with every seed sown by hand in this colony
 const beeById = (id) => G.bees.find((b) => b.id === id);
 const deny = () => { sfx('deny'); return false; };
 let started = false;
@@ -35,12 +35,13 @@ const Q = {
   beeIcon: (b, px) => icon((z) => ART.bee(z, b.gold ? 5 : KIND[b.role], 0, 1), px),
   speciesIcon: (id, px, gold) => icon((z) => ART.flora[id].head(z, 1, 0, true, !!gold), px),
   hiveIcon: (px) => icon((z) => ART.hive(z, G.up.super), px),
+  following: () => cam.follow,      // id of the bee the camera is chasing, or 0
   canPrestige: () => G.level >= 15,
   prestigeGain: () => Math.max(1, Math.floor((G.level - 9) / 3)),
   nextUnlock() {
     for (let l = G.level + 1; l <= CFG.MAXLV; l++) {
       const s = SPIDS.find((id) => SP[id].lv === l), u = UPIDS.find((id) => CFG.UP[id].lv === l);
-      if (s || u || CFG.FEATS[l]) return { level: l, text: s ? DATA.species[s].name : u ? DATA.upgrades[u].name : CFG.FEATS[l] };
+      if (s || u || CFG.FEATS[l]) return { level: l, text: s ? DATA.species[s].name : u ? DATA.upgrades[u].name : { 10: 'Shooting stars', 15: 'New Colony' }[l] || CFG.FEATS[l] };      // short: it has to fit the HUD
     }
     return null;
   },
@@ -60,7 +61,16 @@ const ACT = {
     const u = CFG.UP[id];
     if (!u || G.level < u.lv || G.up[id] >= u.max || G.honey < upCost(id)) return deny();
     G.honey -= upCost(id); G.up[id]++; G.stats.upgrades++; sfx('buy');
-    if (id === 'pond') { setPond(); tiles.clear(); for (const p of G.plants) p.wet = Math.hypot(p.x - CFG.POND[0], p.y - CFG.POND[1]) < 150 + 40 * G.up.pond; spawnWildlife(); }
+    if (id === 'pond') {
+      setPond(); tiles.clear();
+      for (const p of [...G.plants]) if (pondAt(p.x, p.y) > .2) {       // the water rose over these: each drifts off as a seed to dry ground nearby
+        const s = seedSpot(p, p.sp, 1.6);
+        puff(p.x, p.y, 4, 6, '#d8ecf5', 26, .5, 80); removePlant(p);
+        if (s) launchSeed(p.x, p.y, 8, s[0], s[1], p.sp, p.gold); else earn(seedCost(p.sp) * .25, true);
+      }
+      for (const p of G.plants) p.wet = Math.hypot(p.x - CFG.POND[0], p.y - CFG.POND[1]) < 150 + 40 * G.up.pond;
+      spawnWildlife();
+    }
     if (id === 'super') { const [x, y, z] = hivePt('roof'); puff(x, y, z, 14, '#ffffff', 60, 1, 60); }
     return true;
   },
@@ -81,25 +91,27 @@ const ACT = {
   },
   setting(k, v) {
     G.set[k] = v;
-    if (k === 'px') resize();
+    if (k === 'px') { psBoost = 0; resize(); }       // choosing a size also takes back any automatic coarsening
     if ((k === 'sfx' || k === 'music') && typeof AU !== 'undefined') AU.vol(G.set.sfx, G.set.music);
     return true;
   },
   exportSave: () => btoa(unescape(encodeURIComponent(JSON.stringify(pack())))),
   importSave(str) {
-    try {
-      const o = JSON.parse(decodeURIComponent(escape(atob(String(str).trim()))));
-      if (o.v !== 1 || !Array.isArray(o.plants) || !Array.isArray(o.bees) || !o.land.length) return false;
-      unpack(o); enter();
-      return true;
-    } catch (e) { return false; }
+    let o;
+    try { o = JSON.parse(decodeURIComponent(escape(atob(String(str).trim())))); } catch (e) { return false; }
+    if (!o || o.v !== 1 || !Array.isArray(o.plants) || !Array.isArray(o.bees) || !Array.isArray(o.land)) return false;
+    const back = pack();
+    let ok = true;
+    try { unpack(o); buildWorld(); } catch (e) { ok = false; unpack(back); buildWorld(); }      // a code that cannot be built leaves the running garden as it was
+    enter();
+    return ok;
   },
-  reset() { setState(freshState()); newGarden(); enter(); return true; },
+  reset() { const set = G.set; setState(freshState()); G.set = set; newGarden(); enter(); return true; },      // a fresh garden, the player's settings stay
   prestige() {          // the Queen swarms: fresh island, three veteran bees come along, Royal Combs boost everything
     if (!Q.canPrestige()) return false;
     const gain = Q.prestigeGain(), founders = [...G.bees].sort((a, b) => b.honey - a.honey).slice(0, 3), s = freshState();
     Object.assign(s, { combs: G.combs + gain, honeyTotal: G.honeyTotal, ach: G.ach, seen: G.seen, set: G.set, stats: G.stats, nid: G.nid });
-    setState(s); G.stats.prestiges++;
+    setState(s); G.stats.prestiges++; G.stats.planted0 = G.stats.planted;
     newGarden(founders); enter();
     sfx('prestige'); say('prestige', { name: G.queen, n: gain }, '👑', 'good');
     return true;
@@ -111,14 +123,16 @@ const ACT = {
 };
 /** after any wholesale state swap: fresh caches, camera home, tell the UI, persist */
 function enter() {
-  sel = null; mode.plant = null; cam.auto = true; cam.follow = 0; tiles.clear(); sprites.clear();
+  sel = null; mode.plant = null; cam.auto = true; cam.follow = 0;
+  resize();           // fresh sprite and tile caches, and the pixel size this state's settings ask for
+  if (typeof AU !== 'undefined') { AU.rain(false); AU.vol(G.set.sfx, G.set.music); }       // no shower follows us across, and the volume is this state's
   BUS.emit('select', null); BUS.emit('mode', { plant: null }); BUS.emit('hud'); BUS.emit('tick');
   save();
 }
 
 /* ── taps ── */
-function tapAt(bx, by) {
-  const hr = Math.max(8, 20 * dpr / ps), [wx, wy] = toWorld(bx, by);    // hr = a fingertip in buffer pixels
+function tapAt(bx, by, fine) {      // fine = a mouse or pen: a point, not a fingertip
+  const hr = Math.max(fine ? 4 : 8, (fine ? 9 : 20) * dpr / ps), [wx, wy] = toWorld(bx, by);    // hr = the pointer's reach in buffer pixels
   for (const s of stars) { const [x, y] = starPos(s); if (Math.hypot(x - bx, y - by) < hr * 3) return wish(s); }
   let best = null, bd = (hr * 1.4) ** 2;
   for (const c of critters) {
@@ -127,12 +141,14 @@ function tapAt(bx, by) {
     if (d < bd) { bd = d; best = c; }
   }
   if (best) return tapCritter(best);
+  if (mode.plant) return plantAt(wx, wy);
   let bee = null; bd = hr * hr;
   for (const b of G.bees) if (b.st !== 'rest') { const d = (X(b.x) - bx) ** 2 + (Y(b.y, b.z) - by) ** 2; if (d < bd) { bd = d; bee = b; } }
   const meet = () => { sel = bee; bee.boop = .4; sfx('tap'); BUS.emit('select', { type: 'bee', id: bee.id }); };
-  if (bee && bd < hr * hr * .36) return meet();     // squarely on a bee. A near miss only counts once nothing bigger is under the finger
-  if (mode.plant) return plantAt(wx, wy);
+  const onBee = bee && bd < Math.max(3, (fine ? 5 : 7) * dpr / ps) ** 2;      // squarely on her, not just near
+  const i = ART.hiveInfo(G.up.super), hx = X(CFG.HIVE[0]), hy = Y(CFG.HIVE[1], 0), onHive = Math.abs(bx - hx) <= i.w * Z / 2 + 2 && by <= hy + 2 && by >= hy - i.h * Z;
   for (const p of G.plants) {       // front-most plant whose bloom or stem is under the finger
+    if (onHive && p.y < CFG.HIVE[1]) continue;       // drawn behind the hive: the hive is what was touched
     const f = ART.flora[p.sp], sx = X(p.x), gy = Y(p.y, 0), ty = Y(p.y, p.hs);
     if (Math.abs(sx - bx) > (f.headR + 30) * Z + hr || by > gy + hr + 10 * Z || by < ty - (f.headR + 120) * Z - hr) continue;      // nowhere near
     let hit = (sx - bx) ** 2 + (gy - 3 * Z - by) ** 2 <= hr * hr;        // the foot: all there is of a sprout
@@ -143,10 +159,11 @@ function tapAt(bx, by) {
     }
     if (hit && (!best || p.y > best.y)) best = p;
   }
-  if (best) return tapPlant(best);
-  const i = ART.hiveInfo(G.up.super), hx = X(CFG.HIVE[0]), hy = Y(CFG.HIVE[1], 0);
-  if (Math.abs(bx - hx) <= i.w * Z / 2 + 2 && by <= hy + 2 && by >= hy - i.h * Z) { sel = null; sfx('tap'); return BUS.emit('select', { type: 'hive' }); }
-  if (bee) return meet();
+  // bees are small and everywhere, so a flower keeps its tap while it has something to give (a tickle, a drink) or is the marked one; else a bee squarely under the finger wins
+  if (best) return onBee && best.tk > 0 && sel !== best ? meet() : tapPlant(best);
+  if (onBee) return meet();
+  if (onHive) { sel = null; sfx('tap'); return BUS.emit('select', { type: 'hive' }); }
+  if (bee) return meet();           // near enough, with nothing bigger there
   if (pondAt(wx, wy) >= .3) return tapPond(wx, wy);
   sel = null; BUS.emit('select', null);
 }
@@ -204,7 +221,8 @@ function plantAt(x, y) {
 /* ── time away: closed tab or hidden tab. Credits a share of the measured income and lets plants finish growing ── */
 function away(secs) {
   if (secs < 20) return null;
-  const eff = Math.min(secs, (2 + 2 * G.up.larder) * 3600), honey = G.rate * eff * .6, xp = G.xpRate * eff * .6;
+  const eff = Math.min(secs, (2 + 2 * G.up.larder) * 3600), L = G.level, top = CFG.MAXLV;
+  const honey = G.rate * eff * .5, xp = Math.min(G.xpRate * eff * .5, xpNeed(L) + xpNeed(Math.min(top, L + 1)) + xpNeed(Math.min(top, L + 2)));     // half pay, and at most three levels: a night away must not skip the game
   for (const p of G.plants) {
     if (p.g < 1) { p.g = Math.min(1, p.g + eff / SP[p.sp].grow); grown(p); if (p.g >= 1) matured(p, true); }
     p.nectar = p.g >= 1 ? SP[p.sp].cap : 0;
@@ -229,16 +247,21 @@ function frame(t) {
   if (raw > 5) away(raw);       // the browser stopped drawing us for a while (covered window): credit the gap
   update(dt); updateCam(dt); render(); ambience(dt);
   if ((saveT += dt) > 15) { saveT = 0; save(); }
-  slow = dt > .034 ? slow + dt : Math.max(0, slow - dt * .5);       // struggling device → chunkier pixels, fewer of them
+  if (settle > 0) settle--;     // the frames after a zoom or resize rebuild their caches: that is not the device being slow
+  else slow = dt > .034 ? slow + dt : Math.max(0, slow - dt * .5);       // struggling device → chunkier pixels, fewer of them
   if (slow > 4 && psBoost < 3) { psBoost++; slow = 0; resize(); }
 }
 const ENGINE = {
   simulate,
   boot(hot) {
-    const o = (hot && hot.v === 1 && hot.plants ? hot : null) || loadSaved();
-    if (o) { unpack(o); buildWorld(); } else { setState(freshState()); newGarden(); }
-    G.stats.sessions++;
-    const gone = o ? away((Date.now() - o.t) / 1000) : null;
+    let o = (hot && hot.v === 1 && hot.plants ? hot : null) || loadSaved();
+    if (o) try { unpack(o); buildWorld(); } catch (e) {      // an unreadable save is set aside, not lost, and a fresh garden starts
+      try { localStorage.setItem(CFG.SAVE + '-unread', JSON.stringify(o)); } catch (e2) { /* no storage */ }
+      o = null;
+    }
+    if (!o) { setState(freshState()); newGarden(); }
+    if (!o || Date.now() - G.t > 30 * 60e3) G.stats.sessions++;       // a visit, not a page reload
+    const gone = o ? away((Date.now() - G.t) / 1000) : null;
     resize();
     cam.zi = 0; cam.zi = fitZoom(); Z = ZS[cam.zi]; cam.x = (land.x0 + land.x1) / 2; cam.y = (land.y0 + land.y1) / 2 - 185;
     BUS.emit('ready');
@@ -256,8 +279,8 @@ const ENGINE = {
       if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
       const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
       if (d) { cam.auto = false; cam.follow = 0; cam.x += d[0] * 40 / Z; cam.y += d[1] * 40 / (KY * Z); e.preventDefault(); }
-      else if (e.key === '+' || e.key === '=') { cam.auto = false; setZoom(cam.zi + 1); }
-      else if (e.key === '-') { cam.auto = false; setZoom(cam.zi - 1); }
+      else if (e.key === '+' || e.key === '=') { cam.auto = false; zoomTo(zNow() + 1); }
+      else if (e.key === '-') { cam.auto = false; zoomTo(zNow() - 1); }
     });
     if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(pack);
     requestAnimationFrame((t) => { lastT = t; requestAnimationFrame(frame); });

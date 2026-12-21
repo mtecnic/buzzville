@@ -54,7 +54,7 @@ const smooth = (t) => t * t * (3 - 2 * t);
 function fmt(n) {
   if (n < 1000) return String(Math.floor(n));
   const u = ['k', 'M', 'B', 'T', 'Q'], e = Math.min(u.length, Math.floor(Math.log10(n) / 3)), v = n / 10 ** (e * 3);
-  return (v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : String(Math.floor(v))) + u[e - 1];
+  return (v < 10 ? Math.floor(v * 100) / 100 : v < 100 ? Math.floor(v * 10) / 10 : Math.floor(v)).toFixed(v < 10 ? 2 : v < 100 ? 1 : 0) + u[e - 1];     // floors, so 9,999 reads 9.99k and never 10.00k
 }
 
 const BUS = (() => {
@@ -78,6 +78,7 @@ function freshState() {
   };
   for (const u of UPIDS) s.up[u] = 0;
   for (const k of STATS) s.stats[k] = 0;
+  s.stats.level = 1;        // the highest level ever reached, across colonies
   return s;
 }
 function setState(s) { for (const k in G) delete G[k]; Object.assign(G, s); }
@@ -93,13 +94,31 @@ function pack() {
   o.bees = G.bees.map((b) => [b.id, b.name, b.role, b.lvl, Math.round(b.xp), b.trips, Math.round(b.honey), b.pol, Math.round(b.dist), b.born, b.quirk, b.fav, b.gold ? 1 : 0]);
   return o;
 }
+/** state from a saved object. Every value is coerced and clamped on the way in: a damaged or doctored save may lose detail, but never yields a state the game cannot run. Throws if there is no garden in it */
 function unpack(o) {
-  const s = freshState();
-  for (const k of ['honey', 'honeyTotal', 'xp', 'level', 'combs', 'queen', 'day', 'nid', 't', 'rate', 'xpRate']) if (o[k] !== undefined) s[k] = o[k];
-  for (const k of ['up', 'stats', 'ach', 'seen', 'set']) Object.assign(s[k], o[k]);
-  s.land = (o.land || []).map(([x, y, r, b]) => ({ x, y, r, b: b || 1, w: b || 1 }));
-  s.plants = (o.plants || []).filter((a) => SPIDS[a[0]]).map(([si, x, y, g, h, v, gold, pol, nectar, id]) => ({ id, sp: SPIDS[si], x, y, g, h, v, gold: !!gold, pol, nectar }));
-  s.bees = (o.bees || []).map(([id, name, role, lvl, xp, trips, honey, pol, dist, born, quirk, fav, gold]) => ({ id, name, role, lvl, xp, trips, honey, pol, dist, born, quirk, fav, gold: !!gold }));
+  const s = freshState(), n = (v, d, lo, hi) => (Number.isFinite(+v) && v !== null && v !== '' ? clamp(+v, lo, hi) : d), int = (v, d, lo, hi) => Math.round(n(v, d, lo, hi));
+  const str = (v, d, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : d), fin = (a) => Array.isArray(a) && a.every((v, i) => i > 3 || Number.isFinite(v));
+  for (const k of ['honey', 'honeyTotal', 'xp', 'rate', 'xpRate']) s[k] = n(o[k], 0, 0, 1e300);
+  s.level = int(o.level, 1, 1, CFG.MAXLV); s.combs = int(o.combs, 0, 0, 1e6); s.queen = str(o.queen, s.queen, 40);
+  s.day = n(o.day, s.day, 0, .9999); s.t = n(o.t, Date.now(), 0, 1e15);
+  for (const u of UPIDS) s.up[u] = int(o.up && o.up[u], 0, 0, CFG.UP[u].max);
+  for (const k in o.stats || {}) if (Number.isFinite(o.stats[k])) s.stats[k] = Math.max(0, o.stats[k]);
+  for (const k in o.ach || {}) if (o.ach[k]) s.ach[k] = n(o.ach[k], 1, 1, 1e15);
+  for (const k in o.seen || {}) if (o.seen[k] > 0) s.seen[k] = n(o.seen[k], 1, 1, 1e15);
+  const t = o.set || {};
+  for (const k of ['sfx', 'music']) s.set[k] = n(t[k], s.set[k], 0, 1);
+  for (const k of ['cycle', 'motion', 'hints']) if (typeof t[k] === 'boolean') s.set[k] = t[k];
+  s.set.px = int(t.px, 0, 0, 2);
+  s.land = (o.land || []).filter((a) => fin(a) && a[2] > 0 && a[2] <= 400).slice(0, 4000).map(([x, y, r, b]) => ({ x, y, r, b: n(b, 1, .1, 50), w: n(b, 1, .1, 50) }));
+  s.plants = (o.plants || []).filter((a) => fin(a) && SPIDS[a[0]]).slice(0, CFG.MAXPLANTS).map(([si, x, y, g, h, v, gold, pol, nectar, id]) =>
+    ({ id: int(id, 0, 0, 1e15), sp: SPIDS[si], x, y, g: n(g, 1, 0, 1), h: n(h, 0, 0, 400), v: int(v, 0, 0, 2), gold: !!gold, pol: int(pol, 0, 0, 1e6), nectar: n(nectar, 0, 0, SP[SPIDS[si]].cap) }));
+  s.bees = (o.bees || []).filter(Array.isArray).slice(0, CFG.MAXBEES).map(([id, name, role, lvl, xp, trips, honey, pol, dist, born, quirk, fav, gold]) =>
+    ({ id: int(id, 0, 0, 1e15), name: str(name, 'Bee', 16), role: ['forager', 'scout', 'gardener', 'guard'].includes(role) ? role : 'forager', lvl: int(lvl, 1, 1, DATA.beeRanks.length), xp: n(xp, 0, 0, 1e300),
+      trips: int(trips, 0, 0, 1e15), honey: n(honey, 0, 0, 1e300), pol: int(pol, 0, 0, 1e15), dist: n(dist, 0, 0, 1e300), born: n(born, Date.now(), 0, 1e15), quirk: str(quirk, DATA.quirks[0], 200), fav: SP[fav] ? fav : 'sunflower', gold: !!gold }));
+  if (!s.land.length || !s.bees.length) throw new Error('no garden in this save');
+  const ids = new Set();      // ids must be unique and below nid: selection, cards and bee targets go by them
+  s.nid = int(o.nid, 1, 1, 1e15);
+  for (const e of [...s.plants, ...s.bees]) { if (!e.id || ids.has(e.id)) e.id = s.nid++; ids.add(e.id); s.nid = Math.max(s.nid, e.id + 1); }
   setState(s);
 }
 function save() {

@@ -68,8 +68,8 @@ function decorOk(e) { const f = field(e.x, e.y); e.ok = f > CFG.T1 * 1.05 && f <
 const plantCap = () => Math.min(CFG.MAXPLANTS, Math.round(16 + 9 * G.level + .35 * G.level * G.level));
 const beeCap = () => Math.min(CFG.MAXBEES, 8 + 10 * G.up.super + G.level);
 const seedNeed = () => Math.max(2, Math.round((1 + G.plants.length / 8) * (1 - .05 * G.up.seeds)));
-const honeyMul = () => (1 + .15 * G.up.nectar) * (1 + .1 * G.combs) * (G.buff.rush > 0 ? 2 : 1);
-const xpMul = () => (1 + .1 * G.up.jelly) * (1 + .1 * G.combs);
+const honeyMul = () => (1 + .15 * G.up.nectar) * (1 + .15 * G.combs) * (G.buff.rush > 0 ? 2 : 1);     // a Royal Comb = +15 % honey and XP for good
+const xpMul = () => (1 + .1 * G.up.jelly) * (1 + .15 * G.combs);
 const unlocked = () => SPIDS.filter((s) => SP[s].lv <= G.level);
 
 function initPlant(p) {   // runtime fields + indexes; called for new and loaded plants alike
@@ -92,9 +92,17 @@ function removePlant(p) {
   const l = plantHash.get(hkey(Math.floor(p.x / 64), Math.floor(p.y / 64))); l.splice(l.indexOf(p), 1);
 }
 /** can a plant of species sp stand at (x,y)? minF = how much land must already be there */
+const tallness = {};        // species → how high a full-grown one stands (wu), measured once from its art
+const tallOf = (sp) => tallness[sp] || (tallness[sp] = ART.flora[sp].h[1] + ART.flora[sp].head(1, 1, 0, false, false).ay);
+/** would a full-grown sp at (x,y) stand between the viewer and the hive's door, or (tall species) the pond? Those sight lines stay open */
+function blocksView(x, y, sp) {
+  const T = tallOf(sp), r = ART.flora[sp].headR, dy = y - CFG.HIVE[1];
+  if (dy > -20 && dy * CFG.KY < T - 20 && Math.abs(x - CFG.HIVE[0]) < 40 + r) return true;
+  const b = pond.box;
+  return !!b && T > 75 && x > b[0] - r && x < b[2] + r && y > (b[1] + b[3]) / 2 && (y - b[3]) * CFG.KY < T - 12;
+}
 function spotOk(x, y, sp, minF) {
-  if (field(x, y) < minF || pondAt(x, y) > .2 || nearHive(x, y, 8)) return false;
-  if (ART.flora[sp].h[1] > 60 && Math.abs(x - CFG.HIVE[0]) < 78 && y > CFG.HIVE[1] - 20 && y < CFG.HIVE[1] + 300) return false;   // tall stems stay off the lawn in front of the hive, so it is never hidden
+  if (field(x, y) < minF || pondAt(x, y) > .2 || nearHive(x, y, 8) || blocksView(x, y, sp)) return false;
   const g = SP[sp].gap, cx = Math.floor(x / 64), cy = Math.floor(y / 64);
   for (let i = cx - 1; i <= cx + 1; i++) for (let j = cy - 1; j <= cy + 1; j++) {
     const l = plantHash.get(hkey(i, j));
@@ -135,12 +143,18 @@ function pollinate(p, n, bee) {
   if (bee && bee.last && bee.last !== sp && Math.random() < .35) sp = bee.last;
   else if (Math.random() < (full ? .5 : .1)) sp = rare();
   if (crowd(sp) > G.plants.length * clamp(1.5 / u.length, .14, .75)) sp = rare();     // …and no species may crowd out the rest
-  const [x, y, z] = perch(p), gold = Math.random() < 1.5 ** G.up.luck / 160;
-  if (full) {         // garden at capacity: a seed can still take the place of a flower from a more crowded species
+  const [x, y, z] = perch(p);
+  let gold = Math.random() < 1.5 ** G.up.luck / 160;
+  if (gold) { let n = 0; for (const q of G.plants) n += q.gold; gold = n < 3 + G.plants.length * .05; }      // golden blooms are never replaced, so they stay a rare sight by number
+  if (full) {         // garden at capacity: it renews itself. A seed takes the place of an old flower — one of a more crowded species, or now and then any…
     let v = null;
-    for (let i = 0; i < 8; i++) { const q = pick(G.plants); if (q.g >= 1 && !q.gold && !q.out && Math.hypot(q.x - p.x, q.y - p.y) < 420 && (!v || crowd(q.sp) > crowd(v.sp))) v = q; }
-    if (sown && v && crowd(sp) + 2 < crowd(v.sp)) { v.out = true; return launchSeed(x, y, z, v.x, v.y, sp, gold, v); }
-    if (ev.cap <= 0) { ev.cap = 180; say('cap', { n: plantCap() }, '🌱', 'info'); }
+    for (let i = 0; i < 8; i++) { const q = pick(G.plants); if (q.g >= 1 && !q.gold && !q.out && !blocksView(q.x, q.y, sp) && Math.hypot(q.x - p.x, q.y - p.y) < 420 && (!v || crowd(q.sp) > crowd(v.sp))) v = q; }
+    if (sown && v && (crowd(sp) + 2 < crowd(v.sp) || Math.random() < .2)) {
+      const edge = G.stats.landArea < 60 + G.level && Math.random() < .35 && seedSpot(p, sp, 1.6);     // …and some settle at the island's edge instead, so the patch keeps creeping outward, level by level
+      v.out = true;
+      return launchSeed(x, y, z, edge ? edge[0] : v.x, edge ? edge[1] : v.y, sp, gold, v);
+    }
+    if (ev.capLv !== G.level) { ev.capLv = G.level; say('cap', { n: plantCap() }, '🌱', 'info'); }     // said once per level
   }
   const spot = !full && sown && seedSpot(p, sp, bee && bee.role === 'scout' ? 1.6 : 1);
   if (!spot) return earn(2 * SP[p.sp].val * honeyMul());        // no seed this time: a little extra honey instead
@@ -258,6 +272,7 @@ function deposit(b) {
 function updateBee(b, dt) {
   if (b.pep > 0) { b.pep -= dt; if (Math.random() < dt * 14) puff(b.x, b.y, b.z, 1, '#ffe27a', 6, .5, 20); }
   else if (b.gold && b.st !== 'rest' && Math.random() < dt * 4) puff(b.x, b.y, b.z, 1, '#fff3a0', 4, .6, 14);
+  else if (G.buff.rush > 0 && b.st !== 'rest' && Math.random() < dt * 1.5) puff(b.x, b.y, b.z, 1, '#ffe27a', 4, .5, 14);      // a Honey Rush shows on every bee
   if (b.boop > 0) b.boop -= dt;
   const v = beeSpeed(b);
   switch (b.st) {
@@ -340,8 +355,9 @@ function giftSeed(sp) {
   const [x, y, z] = hivePt('roof');
   const full = G.plants.length + seeds.length + 3 > plantCap();
   for (let n = 0, i = 0; n < 3 && i < 90; i++) {
-    const src = pick(G.plants), a = rnd(0, 6.283), d = rnd(30, 90), tx = src.x + Math.cos(a) * d, ty = src.y + Math.sin(a) * d;
-    if (full) { if (src.g >= 1 && !src.gold && !src.out) { src.out = true; launchSeed(x, y, z, src.x, src.y, sp, false, src); n++; } }      // no room: a gift takes over an old flower's spot
+    const src = G.plants.length ? pick(G.plants) : { x: CFG.HIVE[0] + 90, y: CFG.HIVE[1] + 70, g: 0 };      // an emptied garden is sown from beside the hive
+    const a = rnd(0, 6.283), d = rnd(30, 90), tx = src.x + Math.cos(a) * d, ty = src.y + Math.sin(a) * d;
+    if (full) { if (src.g >= 1 && !src.gold && !src.out && !blocksView(src.x, src.y, sp)) { src.out = true; launchSeed(x, y, z, src.x, src.y, sp, false, src); n++; } }      // no room: a gift takes over an old flower's spot
     else if (spotOk(tx, ty, sp, .1)) { launchSeed(x, y, z, tx, ty, sp, false); n++; }
   }
 }
@@ -462,6 +478,7 @@ function updateEvents(dt) {
     ev.mote = rnd(70, 130);
     const w = land.x1 - land.x0 + 160;
     addCritter({ type: 'mote', x: land.x0 - 80, y: rnd(land.y0 * .5, land.y1 * .7), z: 60, vx: w / 18, t: 0, life: 18 });
+    news('mote', true);
   }
   if (lv >= 6 && (ev.wasp -= dt) <= 0 && G.bees.length) {
     ev.wasp = rnd(200, 360);
@@ -550,6 +567,8 @@ function buildWorld() {     // (re)create every runtime structure from G
   landHash.clear(); plantHash.clear(); for (const k in spCount) delete spCount[k];
   ents.length = decor.length = seeds.length = parts.length = critters.length = stars.length = land.grow.length = 0;
   land.x0 = land.y0 = 1e9; land.x1 = land.y1 = -1e9; land.dirty = true; rainbowT = 0;
+  rateAcc = xpAcc = hivePop = 0; ev.capLv = 0;
+  G.night = G.set.cycle && daylight() < .3;        // not saved: without this every load after dusk would count as a new nightfall
   setPond();
   G.land.forEach((s, i) => { hashLand(s); decorate(s, i + 1); });
   hiveEnt = { k: 3, x: CFG.HIVE[0], y: CFG.HIVE[1] }; ents.push(hiveEnt);
@@ -560,7 +579,7 @@ function buildWorld() {     // (re)create every runtime structure from G
 }
 function newGarden(founders = []) {     // the opening diorama, laid out from the reference video
   G.land = [];
-  for (const [x, y, r, w] of [[0, 0, 205, 5], [-118, 22, 132, 3], [124, -8, 138, 3], [42, 92, 126, 3], [-40, -72, 122, 3], [112, 84, 100, 2.5], [-92, 98, 96, 2.5]])
+  for (const [x, y, r, w] of [[0, 0, 186, 5], [-122, 24, 114, 3], [128, -6, 124, 3], [42, 98, 114, 3], [-36, -68, 108, 3], [120, 90, 88, 2.5], [-84, 104, 82, 2.5]])
     G.land.push({ x, y, r, b: w, w });
   G.plants = []; G.bees = [];
   buildWorld();

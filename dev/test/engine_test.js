@@ -30,7 +30,7 @@ const { chromium } = require('playwright');
   ok('tap pond → splash', await ev(() => G.stats.pondTaps === 1));
   // 5 tap a flying bee
   await ev(() => ENGINE.simulate(6));
-  const b = await ev(() => { let q; for (let i = 0; i < 200 && !(q = G.bees.find(k => k.st === 'sip')); i++) ENGINE.simulate(.1); window.__v = CFG.BEE.speed; CFG.BEE.speed = 0; updateCam(0); return q && { x: q.x, y: q.y, z: q.z, id: q.id }; });      // hold the bees still for the tap
+  const b = await ev(() => { let q; for (let i = 0; i < 200 && !(q = G.bees.find(k => k.st === 'sip')); i++) ENGINE.simulate(.1); window.__v = CFG.BEE.speed; CFG.BEE.speed = 0; if (q && q.at) q.at.tk = 6; sel = null; updateCam(0); return q && { x: q.x, y: q.y, z: q.z, id: q.id }; });      // hold the bees still for the tap; her flower was tickled a moment ago, so it has nothing to give and she gets the tap
   if (b) { [cx, cy] = await css(b.x, b.y, b.z); await ev(() => { window.__u = update; }); await pg.touchscreen.tap(cx, cy); await pg.waitForTimeout(80); }
   await ev(() => { CFG.BEE.speed = window.__v; });
   ok('tap bee → select bee', sel.some(s => s && s.type === 'bee'), JSON.stringify(sel.slice(-1)));
@@ -71,12 +71,33 @@ const { chromium } = require('playwright');
     const snap = { plants: G.plants.length, bees: G.bees.map(b => b.name).join(), honey: Math.round(G.honey), lv: G.level, up: JSON.stringify(G.up) };
     ACT.reset(); const fresh = G.plants.length === 10 && G.level === 1 && G.honey === 0;
     const okImp = ACT.importSave(s);
-    return { fresh, okImp, same: snap.plants === G.plants.length && snap.bees === G.bees.map(b => b.name).join() && snap.honey === Math.round(G.honey) && snap.lv === G.level && snap.up === JSON.stringify(G.up), bad: ACT.importSave('garbage!!') === false, kb: (before.length / 1024).toFixed(1) };
+    const same = snap.plants === G.plants.length && snap.bees === G.bees.map(b => b.name).join() && snap.honey === Math.round(G.honey) && snap.lv === G.level && snap.up === JSON.stringify(G.up);
+    const drawn = ents.filter(e => e.k === 0).length === G.plants.length && ents.filter(e => e.k === 1).length === G.bees.length && G.bees.every(b => b.st);
+    const t0 = G.stats.trips; ENGINE.simulate(30); const alive = G.stats.trips > t0;
+    return { fresh, okImp, drawn, alive, same, bad: ACT.importSave('garbage!!') === false, kb: (before.length / 1024).toFixed(1) };
   });
   ok('reset → fresh garden', rt.fresh); ok('export/import round trip', rt.okImp && rt.same, `save ${rt.kb} KB`); ok('import rejects garbage', rt.bad);
-  ok('localStorage save + reload', await (async () => { await ev(() => { G.honey = 4321; save(); }); await pg.reload(); await pg.waitForTimeout(500); return ev(() => Math.round(G.honey) >= 4321 && G.stats.sessions === 2); })());
+  ok('imported garden is drawn and alive', rt.drawn && rt.alive, JSON.stringify([rt.drawn, rt.alive]));
+  ok('doctored saves are tamed or refused, never fatal', await ev(() => {
+    const enc = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o)))), base = () => JSON.parse(JSON.stringify(pack())), out = [];
+    const tries = [(o) => { o.level = 1e9; }, (o) => { o.up.super = 1e6; }, (o) => { o.set.px = 7; }, (o) => { o.bees[0][2] = 'wizard'; o.bees[0][11] = 'triffid'; }, (o) => { o.honey = 'lots'; o.day = 'noon'; },
+      (o) => { o.plants = Array.from({ length: 5000 }, (_, i) => [0, i, i, 1, 100, 0, 0, 0, 1, i + 1]); }, (o) => { o.land = []; }, (o) => { o.bees = []; }, (o) => { o.land = [[NaN, 0, 100, 3]]; }];
+    for (const f of tries) {
+      const o = base(); f(o); const before = G.plants.length; const okd = ACT.importSave(enc(o));
+      update(.05); render();
+      out.push(okd ? (G.level <= CFG.MAXLV && G.up.super <= 6 && G.set.px <= 2 && G.plants.length <= CFG.MAXPLANTS && isFinite(G.honey) && G.bees.every(b => KIND[b.role] !== undefined && SP[b.fav]) ? 'tamed' : 'BAD') : (G.plants.length === before ? 'refused' : 'BAD'));
+    }
+    return out;
+  }).then((r) => (ok.note = r.join(','), !r.includes('BAD'))), ok.note);
+  ok('localStorage save + reload', await (async () => { await ev(() => { G.honey = 4321; save(); }); await pg.reload(); await pg.waitForTimeout(500); return ev(() => Math.round(G.honey) >= 4321 && G.stats.sessions === 1); })());      // a quick reload is not a new visit
+  ok('an old save counts as a new visit', await (async () => {
+    await ev(() => { save(); const o = JSON.parse(localStorage.getItem(CFG.SAVE)); o.t -= 3600e3; localStorage.setItem(CFG.SAVE, JSON.stringify(o)); Storage.prototype.setItem = () => {}; });     // nothing may overwrite the aged save on the way out
+    await pg.reload(); await pg.waitForTimeout(500);
+    return ev(() => G.stats.sessions === 2 && G.stats.offlineMins >= 59);
+  })());
+  await ev(() => { document.getElementById('ui').style.display = 'none'; G.set.cycle = false; });
   // 12 offline credit
-  ok('offline earnings', await ev(() => { G.rate = 2; G.xpRate = 1; const h = G.honey; const r = away(3600); return r && Math.abs(r.honey - 2 * 3600 * .6) < 1 && G.honey > h + 4000 && G.stats.offlineMins >= 60; }));
+  ok('offline earnings', await ev(() => { G.rate = 2; G.xpRate = 1e6; const h = G.honey, l = G.level; const r = away(3600); return r && Math.abs(r.honey - 2 * 3600 * .5) < 1 && G.honey > h + 3500 && G.stats.offlineMins >= 60 && G.level <= l + 3; }), 'half pay, at most three levels');
   ok('prizes stay out of the income rate', await ev(() => {      // else time away, trophies and wishes compound each other
     ENGINE.simulate(30); const r0 = G.rate, x0 = G.xpRate;
     for (let i = 0; i < 5; i++) { away(7200); earn(1e9, true); addXp(50, true); ENGINE.simulate(6); }

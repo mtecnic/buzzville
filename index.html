@@ -684,7 +684,7 @@ const PX = (() => {
 /* Palette sampled from the reference diorama. Art modules should start from these. */
 const PAL = {
   soil: '#95653e', soilLt: '#a06f45', soilDk: '#7d5433', dry: '#8c8446',
-  grass: '#86a158', grassLt: '#9bb568', grassDk: '#6c8a44', tuft: '#57772f', tuftDk: '#2f4f22',
+  grass: '#7f9847', grassLt: '#93a953', grassDk: '#67843c', tuft: '#57772f', tuftDk: '#2f4f22',
   shadow: '#1a1c08',
   stem: '#2e5b2e', stemLt: '#3b7038', stemDk: '#1c391b', leaf: '#558538', leafLt: '#6f9c48', leafDk: '#29401d',
   petal: '#ecb72d', petalOr: '#eba022', petalLt: '#f6dd88', petalDk: '#bd8319',
@@ -1620,7 +1620,7 @@ const DATA = {
 
   const flora = (h, stemW, stem, headR, landR, landY, leaves, head, leaf) => ({ h, stemW, stem, headR, landR, landY, leaves, head, leaf });
   Object.assign(ART.flora, {
-    sunflower: flora([110, 160], 9, [P.stemLt, P.stem, P.stemDk], 50, 18, 0, 3, sunHead, sunLeaf),
+    sunflower: flora([110, 160], 9, [P.stemLt, P.stem, P.stemDk], 50, 18, 0, 2, sunHead, sunLeaf),
     clover: flora([14, 21], 1.5, [P.stemLt, P.stem, P.stemDk], 4, 2, 0, 2, cloverHead, cloverLeaf),
     daisy: flora([30, 44], 2, ['#6aa04a', '#4f8339', '#33592a'], 13, 4, 0, 2, daisyHead, fanLeaf([[.25, 9, 4.6]], [.3, .7, .3, .5])),
     poppy: flora([40, 58], 2, ['#7aa35e', '#5c8549', '#3c5c33'], 15, 4.5, 0, 2, poppyHead,
@@ -2839,7 +2839,7 @@ const smooth = (t) => t * t * (3 - 2 * t);
 function fmt(n) {
   if (n < 1000) return String(Math.floor(n));
   const u = ['k', 'M', 'B', 'T', 'Q'], e = Math.min(u.length, Math.floor(Math.log10(n) / 3)), v = n / 10 ** (e * 3);
-  return (v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : String(Math.floor(v))) + u[e - 1];
+  return (v < 10 ? Math.floor(v * 100) / 100 : v < 100 ? Math.floor(v * 10) / 10 : Math.floor(v)).toFixed(v < 10 ? 2 : v < 100 ? 1 : 0) + u[e - 1];     // floors, so 9,999 reads 9.99k and never 10.00k
 }
 
 const BUS = (() => {
@@ -2863,6 +2863,7 @@ function freshState() {
   };
   for (const u of UPIDS) s.up[u] = 0;
   for (const k of STATS) s.stats[k] = 0;
+  s.stats.level = 1;        // the highest level ever reached, across colonies
   return s;
 }
 function setState(s) { for (const k in G) delete G[k]; Object.assign(G, s); }
@@ -2878,13 +2879,31 @@ function pack() {
   o.bees = G.bees.map((b) => [b.id, b.name, b.role, b.lvl, Math.round(b.xp), b.trips, Math.round(b.honey), b.pol, Math.round(b.dist), b.born, b.quirk, b.fav, b.gold ? 1 : 0]);
   return o;
 }
+/** state from a saved object. Every value is coerced and clamped on the way in: a damaged or doctored save may lose detail, but never yields a state the game cannot run. Throws if there is no garden in it */
 function unpack(o) {
-  const s = freshState();
-  for (const k of ['honey', 'honeyTotal', 'xp', 'level', 'combs', 'queen', 'day', 'nid', 't', 'rate', 'xpRate']) if (o[k] !== undefined) s[k] = o[k];
-  for (const k of ['up', 'stats', 'ach', 'seen', 'set']) Object.assign(s[k], o[k]);
-  s.land = (o.land || []).map(([x, y, r, b]) => ({ x, y, r, b: b || 1, w: b || 1 }));
-  s.plants = (o.plants || []).filter((a) => SPIDS[a[0]]).map(([si, x, y, g, h, v, gold, pol, nectar, id]) => ({ id, sp: SPIDS[si], x, y, g, h, v, gold: !!gold, pol, nectar }));
-  s.bees = (o.bees || []).map(([id, name, role, lvl, xp, trips, honey, pol, dist, born, quirk, fav, gold]) => ({ id, name, role, lvl, xp, trips, honey, pol, dist, born, quirk, fav, gold: !!gold }));
+  const s = freshState(), n = (v, d, lo, hi) => (Number.isFinite(+v) && v !== null && v !== '' ? clamp(+v, lo, hi) : d), int = (v, d, lo, hi) => Math.round(n(v, d, lo, hi));
+  const str = (v, d, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : d), fin = (a) => Array.isArray(a) && a.every((v, i) => i > 3 || Number.isFinite(v));
+  for (const k of ['honey', 'honeyTotal', 'xp', 'rate', 'xpRate']) s[k] = n(o[k], 0, 0, 1e300);
+  s.level = int(o.level, 1, 1, CFG.MAXLV); s.combs = int(o.combs, 0, 0, 1e6); s.queen = str(o.queen, s.queen, 40);
+  s.day = n(o.day, s.day, 0, .9999); s.t = n(o.t, Date.now(), 0, 1e15);
+  for (const u of UPIDS) s.up[u] = int(o.up && o.up[u], 0, 0, CFG.UP[u].max);
+  for (const k in o.stats || {}) if (Number.isFinite(o.stats[k])) s.stats[k] = Math.max(0, o.stats[k]);
+  for (const k in o.ach || {}) if (o.ach[k]) s.ach[k] = n(o.ach[k], 1, 1, 1e15);
+  for (const k in o.seen || {}) if (o.seen[k] > 0) s.seen[k] = n(o.seen[k], 1, 1, 1e15);
+  const t = o.set || {};
+  for (const k of ['sfx', 'music']) s.set[k] = n(t[k], s.set[k], 0, 1);
+  for (const k of ['cycle', 'motion', 'hints']) if (typeof t[k] === 'boolean') s.set[k] = t[k];
+  s.set.px = int(t.px, 0, 0, 2);
+  s.land = (o.land || []).filter((a) => fin(a) && a[2] > 0 && a[2] <= 400).slice(0, 4000).map(([x, y, r, b]) => ({ x, y, r, b: n(b, 1, .1, 50), w: n(b, 1, .1, 50) }));
+  s.plants = (o.plants || []).filter((a) => fin(a) && SPIDS[a[0]]).slice(0, CFG.MAXPLANTS).map(([si, x, y, g, h, v, gold, pol, nectar, id]) =>
+    ({ id: int(id, 0, 0, 1e15), sp: SPIDS[si], x, y, g: n(g, 1, 0, 1), h: n(h, 0, 0, 400), v: int(v, 0, 0, 2), gold: !!gold, pol: int(pol, 0, 0, 1e6), nectar: n(nectar, 0, 0, SP[SPIDS[si]].cap) }));
+  s.bees = (o.bees || []).filter(Array.isArray).slice(0, CFG.MAXBEES).map(([id, name, role, lvl, xp, trips, honey, pol, dist, born, quirk, fav, gold]) =>
+    ({ id: int(id, 0, 0, 1e15), name: str(name, 'Bee', 16), role: ['forager', 'scout', 'gardener', 'guard'].includes(role) ? role : 'forager', lvl: int(lvl, 1, 1, DATA.beeRanks.length), xp: n(xp, 0, 0, 1e300),
+      trips: int(trips, 0, 0, 1e15), honey: n(honey, 0, 0, 1e300), pol: int(pol, 0, 0, 1e15), dist: n(dist, 0, 0, 1e300), born: n(born, Date.now(), 0, 1e15), quirk: str(quirk, DATA.quirks[0], 200), fav: SP[fav] ? fav : 'sunflower', gold: !!gold }));
+  if (!s.land.length || !s.bees.length) throw new Error('no garden in this save');
+  const ids = new Set();      // ids must be unique and below nid: selection, cards and bee targets go by them
+  s.nid = int(o.nid, 1, 1, 1e15);
+  for (const e of [...s.plants, ...s.bees]) { if (!e.id || ids.has(e.id)) e.id = s.nid++; ids.add(e.id); s.nid = Math.max(s.nid, e.id + 1); }
   setState(s);
 }
 function save() {
@@ -2964,8 +2983,8 @@ function decorOk(e) { const f = field(e.x, e.y); e.ok = f > CFG.T1 * 1.05 && f <
 const plantCap = () => Math.min(CFG.MAXPLANTS, Math.round(16 + 9 * G.level + .35 * G.level * G.level));
 const beeCap = () => Math.min(CFG.MAXBEES, 8 + 10 * G.up.super + G.level);
 const seedNeed = () => Math.max(2, Math.round((1 + G.plants.length / 8) * (1 - .05 * G.up.seeds)));
-const honeyMul = () => (1 + .15 * G.up.nectar) * (1 + .1 * G.combs) * (G.buff.rush > 0 ? 2 : 1);
-const xpMul = () => (1 + .1 * G.up.jelly) * (1 + .1 * G.combs);
+const honeyMul = () => (1 + .15 * G.up.nectar) * (1 + .15 * G.combs) * (G.buff.rush > 0 ? 2 : 1);     // a Royal Comb = +15 % honey and XP for good
+const xpMul = () => (1 + .1 * G.up.jelly) * (1 + .15 * G.combs);
 const unlocked = () => SPIDS.filter((s) => SP[s].lv <= G.level);
 
 function initPlant(p) {   // runtime fields + indexes; called for new and loaded plants alike
@@ -2988,9 +3007,17 @@ function removePlant(p) {
   const l = plantHash.get(hkey(Math.floor(p.x / 64), Math.floor(p.y / 64))); l.splice(l.indexOf(p), 1);
 }
 /** can a plant of species sp stand at (x,y)? minF = how much land must already be there */
+const tallness = {};        // species → how high a full-grown one stands (wu), measured once from its art
+const tallOf = (sp) => tallness[sp] || (tallness[sp] = ART.flora[sp].h[1] + ART.flora[sp].head(1, 1, 0, false, false).ay);
+/** would a full-grown sp at (x,y) stand between the viewer and the hive's door, or (tall species) the pond? Those sight lines stay open */
+function blocksView(x, y, sp) {
+  const T = tallOf(sp), r = ART.flora[sp].headR, dy = y - CFG.HIVE[1];
+  if (dy > -20 && dy * CFG.KY < T - 20 && Math.abs(x - CFG.HIVE[0]) < 40 + r) return true;
+  const b = pond.box;
+  return !!b && T > 75 && x > b[0] - r && x < b[2] + r && y > (b[1] + b[3]) / 2 && (y - b[3]) * CFG.KY < T - 12;
+}
 function spotOk(x, y, sp, minF) {
-  if (field(x, y) < minF || pondAt(x, y) > .2 || nearHive(x, y, 8)) return false;
-  if (ART.flora[sp].h[1] > 60 && Math.abs(x - CFG.HIVE[0]) < 78 && y > CFG.HIVE[1] - 20 && y < CFG.HIVE[1] + 300) return false;   // tall stems stay off the lawn in front of the hive, so it is never hidden
+  if (field(x, y) < minF || pondAt(x, y) > .2 || nearHive(x, y, 8) || blocksView(x, y, sp)) return false;
   const g = SP[sp].gap, cx = Math.floor(x / 64), cy = Math.floor(y / 64);
   for (let i = cx - 1; i <= cx + 1; i++) for (let j = cy - 1; j <= cy + 1; j++) {
     const l = plantHash.get(hkey(i, j));
@@ -3031,12 +3058,18 @@ function pollinate(p, n, bee) {
   if (bee && bee.last && bee.last !== sp && Math.random() < .35) sp = bee.last;
   else if (Math.random() < (full ? .5 : .1)) sp = rare();
   if (crowd(sp) > G.plants.length * clamp(1.5 / u.length, .14, .75)) sp = rare();     // …and no species may crowd out the rest
-  const [x, y, z] = perch(p), gold = Math.random() < 1.5 ** G.up.luck / 160;
-  if (full) {         // garden at capacity: a seed can still take the place of a flower from a more crowded species
+  const [x, y, z] = perch(p);
+  let gold = Math.random() < 1.5 ** G.up.luck / 160;
+  if (gold) { let n = 0; for (const q of G.plants) n += q.gold; gold = n < 3 + G.plants.length * .05; }      // golden blooms are never replaced, so they stay a rare sight by number
+  if (full) {         // garden at capacity: it renews itself. A seed takes the place of an old flower — one of a more crowded species, or now and then any…
     let v = null;
-    for (let i = 0; i < 8; i++) { const q = pick(G.plants); if (q.g >= 1 && !q.gold && !q.out && Math.hypot(q.x - p.x, q.y - p.y) < 420 && (!v || crowd(q.sp) > crowd(v.sp))) v = q; }
-    if (sown && v && crowd(sp) + 2 < crowd(v.sp)) { v.out = true; return launchSeed(x, y, z, v.x, v.y, sp, gold, v); }
-    if (ev.cap <= 0) { ev.cap = 180; say('cap', { n: plantCap() }, '🌱', 'info'); }
+    for (let i = 0; i < 8; i++) { const q = pick(G.plants); if (q.g >= 1 && !q.gold && !q.out && !blocksView(q.x, q.y, sp) && Math.hypot(q.x - p.x, q.y - p.y) < 420 && (!v || crowd(q.sp) > crowd(v.sp))) v = q; }
+    if (sown && v && (crowd(sp) + 2 < crowd(v.sp) || Math.random() < .2)) {
+      const edge = G.stats.landArea < 60 + G.level && Math.random() < .35 && seedSpot(p, sp, 1.6);     // …and some settle at the island's edge instead, so the patch keeps creeping outward, level by level
+      v.out = true;
+      return launchSeed(x, y, z, edge ? edge[0] : v.x, edge ? edge[1] : v.y, sp, gold, v);
+    }
+    if (ev.capLv !== G.level) { ev.capLv = G.level; say('cap', { n: plantCap() }, '🌱', 'info'); }     // said once per level
   }
   const spot = !full && sown && seedSpot(p, sp, bee && bee.role === 'scout' ? 1.6 : 1);
   if (!spot) return earn(2 * SP[p.sp].val * honeyMul());        // no seed this time: a little extra honey instead
@@ -3154,6 +3187,7 @@ function deposit(b) {
 function updateBee(b, dt) {
   if (b.pep > 0) { b.pep -= dt; if (Math.random() < dt * 14) puff(b.x, b.y, b.z, 1, '#ffe27a', 6, .5, 20); }
   else if (b.gold && b.st !== 'rest' && Math.random() < dt * 4) puff(b.x, b.y, b.z, 1, '#fff3a0', 4, .6, 14);
+  else if (G.buff.rush > 0 && b.st !== 'rest' && Math.random() < dt * 1.5) puff(b.x, b.y, b.z, 1, '#ffe27a', 4, .5, 14);      // a Honey Rush shows on every bee
   if (b.boop > 0) b.boop -= dt;
   const v = beeSpeed(b);
   switch (b.st) {
@@ -3236,8 +3270,9 @@ function giftSeed(sp) {
   const [x, y, z] = hivePt('roof');
   const full = G.plants.length + seeds.length + 3 > plantCap();
   for (let n = 0, i = 0; n < 3 && i < 90; i++) {
-    const src = pick(G.plants), a = rnd(0, 6.283), d = rnd(30, 90), tx = src.x + Math.cos(a) * d, ty = src.y + Math.sin(a) * d;
-    if (full) { if (src.g >= 1 && !src.gold && !src.out) { src.out = true; launchSeed(x, y, z, src.x, src.y, sp, false, src); n++; } }      // no room: a gift takes over an old flower's spot
+    const src = G.plants.length ? pick(G.plants) : { x: CFG.HIVE[0] + 90, y: CFG.HIVE[1] + 70, g: 0 };      // an emptied garden is sown from beside the hive
+    const a = rnd(0, 6.283), d = rnd(30, 90), tx = src.x + Math.cos(a) * d, ty = src.y + Math.sin(a) * d;
+    if (full) { if (src.g >= 1 && !src.gold && !src.out && !blocksView(src.x, src.y, sp)) { src.out = true; launchSeed(x, y, z, src.x, src.y, sp, false, src); n++; } }      // no room: a gift takes over an old flower's spot
     else if (spotOk(tx, ty, sp, .1)) { launchSeed(x, y, z, tx, ty, sp, false); n++; }
   }
 }
@@ -3358,6 +3393,7 @@ function updateEvents(dt) {
     ev.mote = rnd(70, 130);
     const w = land.x1 - land.x0 + 160;
     addCritter({ type: 'mote', x: land.x0 - 80, y: rnd(land.y0 * .5, land.y1 * .7), z: 60, vx: w / 18, t: 0, life: 18 });
+    news('mote', true);
   }
   if (lv >= 6 && (ev.wasp -= dt) <= 0 && G.bees.length) {
     ev.wasp = rnd(200, 360);
@@ -3446,6 +3482,8 @@ function buildWorld() {     // (re)create every runtime structure from G
   landHash.clear(); plantHash.clear(); for (const k in spCount) delete spCount[k];
   ents.length = decor.length = seeds.length = parts.length = critters.length = stars.length = land.grow.length = 0;
   land.x0 = land.y0 = 1e9; land.x1 = land.y1 = -1e9; land.dirty = true; rainbowT = 0;
+  rateAcc = xpAcc = hivePop = 0; ev.capLv = 0;
+  G.night = G.set.cycle && daylight() < .3;        // not saved: without this every load after dusk would count as a new nightfall
   setPond();
   G.land.forEach((s, i) => { hashLand(s); decorate(s, i + 1); });
   hiveEnt = { k: 3, x: CFG.HIVE[0], y: CFG.HIVE[1] }; ents.push(hiveEnt);
@@ -3456,7 +3494,7 @@ function buildWorld() {     // (re)create every runtime structure from G
 }
 function newGarden(founders = []) {     // the opening diorama, laid out from the reference video
   G.land = [];
-  for (const [x, y, r, w] of [[0, 0, 205, 5], [-118, 22, 132, 3], [124, -8, 138, 3], [42, 92, 126, 3], [-40, -72, 122, 3], [112, 84, 100, 2.5], [-92, 98, 96, 2.5]])
+  for (const [x, y, r, w] of [[0, 0, 186, 5], [-122, 24, 114, 3], [128, -6, 124, 3], [42, 98, 114, 3], [-36, -68, 108, 3], [120, 90, 88, 2.5], [-84, 104, 82, 2.5]])
     G.land.push({ x, y, r, b: w, w });
   G.plants = []; G.bees = [];
   buildWorld();
@@ -3475,8 +3513,17 @@ const KY = CFG.KY, TS = 128;                                              // gro
 const ZS = Array.from({ length: 22 }, (_, i) => 2 ** ((i - 12) / 6));     // zoom steps .25 … 2.83 (index 12 = 1)
 const cam = { x: 0, y: -170, zi: 12, auto: true, follow: 0, cx: 0, cy: 0 };      // cx,cy = buffer point where (x,y) shows: the middle of what the UI leaves free
 const pad = { t: 0, b: 0, r: 0, s: 0 };     // CSS px covered by the UI (ACT.inset)
-const sprites = new Map(), tiles = new Map();
-let Z = 1, bw = 0, bh = 0, ps = 2, dpr = 1, ox = 0, oy = 0, frameN = 0, light = 1, wind = 1, slow = 0, psBoost = 0, sel = null, hover = null;
+const tiles = new Map(), spriteSets = new Map();      // spriteSets: zoom step → its sprite cache. The last three stay, so zooming back and forth redraws nothing
+let sprites = new Map();
+let Z = 1, bw = 0, bh = 0, ps = 2, dpr = 1, ox = 0, oy = 0, frameN = 0, light = 1, wind = 1, slow = 0, settle = 0, psBoost = 0, sel = null, hover = null;
+const SPI = Object.fromEntries(SPIDS.map((s, i) => [s, i]));
+function useSprites(zi) {       // switch to zoom step zi's cache, most recently used last; an evicted set gives its canvases back
+  let s = spriteSets.get(zi);
+  spriteSets.delete(zi); spriteSets.set(zi, s || (s = new Map()));
+  if (spriteSets.size > 3) { const k = spriteSets.keys().next().value; for (const q of spriteSets.get(k).values()) q.c.width = 0; spriteSets.delete(k); }
+  sprites = s;
+}
+function dropSprites() { for (const s of spriteSets.values()) for (const q of s.values()) q.c.width = 0; spriteSets.clear(); useSprites(cam.zi); }
 
 /* world → buffer pixels (integers, so sprites never shimmer) */
 const X = (x) => Math.round(x * Z) - ox;
@@ -3484,11 +3531,15 @@ const Y = (y, z) => Math.round(y * KY * Z - z * Z) - oy;
 const spr = (key, gen) => { let s = sprites.get(key); if (!s) sprites.set(key, s = gen()); return s; };
 const put = (s, x, y) => ctx.drawImage(s.c, x - s.ax, y - s.ay);
 
-/* ── sprite lookups (numeric keys → no per-frame garbage) ── */
-const headSpr = (p) => spr(1e6 + SPIDS.indexOf(p.sp) * 1000 + p.bq * 100 + p.v * 10 + (p.nectar >= 1 ? 2 : 0) + (p.gold ? 1 : 0),
-  () => ART.flora[p.sp].head(Z, p.bq / 5, p.v, p.nectar >= 1, p.gold));
-const leafSpr = (sp, side, v, q) => spr(2e6 + q * 2000 + SPIDS.indexOf(sp) * 100 + (side > 0 ? 10 : 0) + v, () => ART.flora[sp].leaf(Z * [.55, .78, 1][q], side, v));     // q = how grown: 0 small … 2 full
-const beeSpr = (kind, pose, dir) => spr(4e6 + kind * 100 + pose * 10 + (dir > 0 ? 1 : 0), () => ART.bee(Z, kind, pose, dir > 0 ? 1 : -1));
+/* ── sprite lookups: numeric keys, and the generator closure is only built on a miss → next to no per-frame garbage ── */
+const headMiss = (p, k) => spr(k, () => ART.flora[p.sp].head(Z, p.bq / 5, p.v, p.nectar >= 1, p.gold));
+const headSpr = (p) => { const k = 1e6 + SPI[p.sp] * 1000 + p.bq * 100 + p.v * 10 + (p.nectar >= 1 ? 2 : 0) + (p.gold ? 1 : 0); return sprites.get(k) || headMiss(p, k); };
+const leafMiss = (sp, side, v, q, k) => spr(k, () => ART.flora[sp].leaf(Z * [.55, .78, 1][q], side, v));
+const leafSpr = (sp, side, v, q) => { const k = 2e6 + q * 2000 + SPI[sp] * 100 + (side > 0 ? 10 : 0) + v; return sprites.get(k) || leafMiss(sp, side, v, q, k); };     // q = how grown: 0 small … 2 full
+const beeMiss = (kind, pose, dir, k) => spr(k, () => ART.bee(Z, kind, pose, dir > 0 ? 1 : -1));
+const beeSpr = (kind, pose, dir) => { const k = 4e6 + kind * 100 + pose * 10 + (dir > 0 ? 1 : 0); return sprites.get(k) || beeMiss(kind, pose, dir, k); };
+const decorMiss = (e, k) => spr(k, () => (e.peb ? ART.pebble(Z, e.v) : ART.tuft(Z, e.v)));
+const decorSpr = (e) => { const k = 3e6 + (e.peb ? 20 : 10) + e.v; return sprites.get(k) || decorMiss(e, k); };
 const misc = (n, gen) => spr(3e6 + n, gen);
 
 /* tiny 3×5 pixel font for the floating "+12k" labels */
@@ -3573,16 +3624,33 @@ function drawGround() {
 }
 
 /* ── camera ── */
-function setZoom(zi, px, py) {      // px,py = buffer point that should stay put (defaults to the centre)
+function setZoom(zi, px, py) {      // redraw at zoom step zi from the next frame on. px,py = buffer point that stays put (default: the middle)
   zi = clamp(zi, 0, ZS.length - 1);
   if (zi === cam.zi) return;
   const old = Z;
   if (px !== undefined) { cam.x += (px - cam.cx) * (1 / old - 1 / ZS[zi]); cam.y += (py - cam.cy) * (1 / old - 1 / ZS[zi]) / KY; }
-  cam.zi = zi; Z = ZS[zi]; sprites.clear(); tiles.clear();
-  if (G.set.motion) {           // ease the jump between pixel-perfect zoom steps with a quick CSS scale
-    cv.style.transition = 'none'; cv.style.transform = `scale(${old / Z})`; void cv.offsetWidth;
-    cv.style.transition = 'transform .25s ease-out'; cv.style.transform = 'none';
-  }
+  cam.zi = zi; Z = ZS[zi]; useSprites(zi); tiles.clear(); settle = 30;
+}
+/* A zoom gesture: the last frame is scaled at once with a CSS transform; the pixel-perfect redraw (new sprites, new ground) waits until the
+   gesture rests, so a whole pinch costs one rebuild, not one per step. zPend = the step the picture is heading for, -1 = none */
+let zPend = -1, zAt = 0, zAx = 0, zAy = 0;
+const zNow = () => (zPend < 0 ? cam.zi : zPend);
+function zoomTo(zi, px, py) {
+  zi = clamp(zi, 0, ZS.length - 1);
+  if (px === undefined) { px = cam.cx; py = cam.cy; }
+  if (zi === zNow()) return;
+  if (!G.set.motion) return setZoom(zi, px, py);
+  zPend = zi; zAx = px; zAy = py; zAt = performance.now() + 130;
+  const k = ZS[zi] / Z;
+  cv.style.transformOrigin = `${px * ps / dpr}px ${py * ps / dpr}px`;
+  cv.style.transition = 'transform .12s ease-out'; cv.style.transform = `scale(${k})`;
+  if (k < .8) commitZoom();     // far out the shrunken frame would leave wide empty margins: redraw now
+}
+function commitZoom(drop) {     // drop = forget the pending step instead of taking it
+  if (zPend < 0) return;
+  const zi = zPend; zPend = -1;
+  cv.style.transition = 'none'; cv.style.transform = 'none';
+  if (!drop) setZoom(zi, zAx, zAy);
 }
 function fitZoom() {            // largest zoom step that shows the whole garden between HUD and dock
   const zf = Math.min(bw * .92 / (land.x1 - land.x0 + 50), (bh - (pad.t + pad.b) * dpr / ps) * .96 / ((land.y1 - land.y0) * KY + 185));
@@ -3593,7 +3661,17 @@ function updateCam(dt) {
   let tx = cam.x, ty = cam.y;
   const b = cam.follow && G.bees.find((q) => q.id === cam.follow);
   if (b) { if (b.st !== 'rest') { tx = b.x; ty = b.y - b.z / KY; } }
-  else if (cam.auto) { setZoom(fitZoom()); tx = (land.x0 + land.x1) / 2; ty = (land.y0 + land.y1) / 2 - 185; }      // 185 wu of headroom for the tallest flowers
+  else if (cam.auto) {
+    commitZoom(true);
+    const old = Z; setZoom(fitZoom());
+    if (Z < old && G.set.motion) {      // the garden outgrew the view: ease out to the wider one (the frame starts enlarged, so no margin shows)
+      cv.style.transformOrigin = `${cam.cx * ps / dpr}px ${cam.cy * ps / dpr}px`;
+      cv.style.transition = 'none'; cv.style.transform = `scale(${old / Z})`; void cv.offsetWidth;
+      cv.style.transition = 'transform .3s ease-out'; cv.style.transform = 'none';
+    }
+    tx = (land.x0 + land.x1) / 2; ty = (land.y0 + land.y1) / 2 - 185;      // 185 wu of headroom for the tallest flowers
+  }
+  if (zPend >= 0 && performance.now() >= zAt) commitZoom();
   const k = 1 - Math.exp(-dt * 3.5), u = dpr / ps;
   cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
   cam.cx += ((bw - pad.r * u) / 2 - cam.cx) * k; cam.cy += ((bh + (pad.t - pad.b - pad.s) * u) / 2 - cam.cy) * k;
@@ -3606,7 +3684,7 @@ function resize() {
   bw = Math.ceil(W * dpr / ps); bh = Math.ceil(H * dpr / ps);
   cv.width = bw; cv.height = bh; cv.style.width = bw * ps / dpr + 'px'; cv.style.height = bh * ps / dpr + 'px';
   ctx.imageSmoothingEnabled = false;
-  sprites.clear();              // the label font scale depends on ps
+  commitZoom(true); dropSprites(); tiles.clear(); settle = 30;     // the label font scale depends on ps, the tiles on the buffer
   cam.cx = (bw - pad.r * dpr / ps) / 2; cam.cy = (bh + (pad.t - pad.b - pad.s) * dpr / ps) / 2;
 }
 
@@ -3650,7 +3728,7 @@ function drawEnt(e) {
       return;
     }
     case 2:
-      if (e.ok) put(e.peb ? misc(20 + e.v, () => ART.pebble(Z, e.v)) : misc(10 + e.v, () => ART.tuft(Z, e.v)), X(e.x), Y(e.y, 0));
+      if (e.ok) put(decorSpr(e), X(e.x), Y(e.y, 0));
       return;
     case 3: return put(misc(40 + G.up.super, () => ART.hive(Z, G.up.super)), X(e.x), Y(e.y, 0));
     case 4: {
@@ -3660,41 +3738,50 @@ function drawEnt(e) {
       else if (e.type === 'frog') put(misc(70 + e.pose, () => ART.frog(Z, e.pose)), sx, sy);
       else if (e.type === 'queen') put(beeSpr(4, 2, e.dir), sx, sy);
       else if (e.type === 'wasp') { const pose = (frameN >> 1) & 1; put(spr(6e6 + pose * 10 + d, () => ART.wasp(Z, pose, e.dir)), sx, sy); }
-      else {                    // golden pollen mote: a twinkling plus-shaped glow
-        const r = Math.max(1, Math.round(1.6 * Z)), tw = (frameN >> 3) & 1;
-        ctx.fillStyle = '#ffe27a'; ctx.fillRect(sx - r * 2 - tw, sy, r * 4 + 1 + tw * 2, 1); ctx.fillRect(sx, sy - r * 2 - tw, 1, r * 4 + 1 + tw * 2);
-        ctx.fillStyle = '#ffc93c'; ctx.fillRect(sx - r, sy - r, r * 2 + 1, r * 2 + 1);
-        ctx.fillStyle = '#fffbe0'; ctx.fillRect(sx - (r >> 1), sy - (r >> 1), r, r);
-      }
-    }
+    }       // (golden pollen motes are drawn last, over everything: see render)
   }
+}
+function drawMote(c) {          // a twinkling plus-shaped glow
+  const sx = X(c.x), sy = Y(c.y, c.z), r = Math.max(1, Math.round(1.6 * Z)), tw = (frameN >> 3) & 1;
+  ctx.fillStyle = '#ffe27a'; ctx.fillRect(sx - r * 2 - tw, sy, r * 4 + 1 + tw * 2, 1); ctx.fillRect(sx, sy - r * 2 - tw, 1, r * 4 + 1 + tw * 2);
+  ctx.fillStyle = '#ffc93c'; ctx.fillRect(sx - r, sy - r, r * 2 + 1, r * 2 + 1);
+  ctx.fillStyle = '#fffbe0'; ctx.fillRect(sx - (r >> 1), sy - (r >> 1), r, r);
 }
 function drawShadows() {        // one path, one fill: overlapping shadows never double-darken
   ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = 'rgba(26,28,8,.32)'; ctx.beginPath();
   const blob = (x, y, rx, ry) => { if (x > -rx && x < bw + rx && y > -ry && y < bh + ry) { ctx.moveTo(x + rx, y); ctx.ellipse(x, y, rx, ry, 0, 0, 6.2832); } };
   for (const e of ents) {
     if (e.k === 0) {
-      const f = ART.flora[e.sp], bx = X(e.x), by = Y(e.y, 0);
+      const f = ART.flora[e.sp], bx = X(e.x), by = Y(e.y, 0), m = (e.hs * .45 + f.headR) * Z + 4;
+      if (bx < -m || bx > bw + m || by < -m || by > bh + m) continue;
       if (!f.h[1]) { blob(X(e.x + f.headR * .3 * e.g), by, f.headR * .85 * e.g * Z, f.headR * .4 * e.g * Z); continue; }
       const hx = X(e.x + e.hs * .4), hy = Y(e.y - e.hs * .2, 0), R = f.headR * (.25 + .11 * e.bq) * Z;
-      blob(bx + Math.round(2 * Z), by, f.stemW * 1.5 * Z * Math.min(1, e.g * 3), f.stemW * .7 * Z * Math.min(1, e.g * 3));
+      const fat = f.stemW * Z >= 2.2;       // hair-thin stems throw no shadow worth a path of their own: zoomed out, that is most of the garden
+      if (fat) blob(bx + Math.round(2 * Z), by, f.stemW * 1.5 * Z * Math.min(1, e.g * 3), f.stemW * .7 * Z * Math.min(1, e.g * 3));
       if (e.hs < 4) continue;
       blob(hx, hy, R * .95, R * .5);
+      if (!fat) continue;
       const dx = hx - bx, dy = hy - by, L = Math.hypot(dx, dy) || 1, w = Math.max(.8, f.stemW * Z * .4), nx = -dy / L * w, ny = dx / L * w;
       ctx.moveTo(bx - nx, by - ny); ctx.lineTo(hx - nx, hy - ny); ctx.lineTo(hx + nx, hy + ny); ctx.lineTo(bx + nx, by + ny); ctx.closePath();
     } else if (e.k === 1) { if (e.st !== 'rest' && e.st !== 'sip' && e.z > 3) blob(X(e.x + e.z * .3), Y(e.y - e.z * .12, 0), 3.2 * Z, 1.5 * Z); }
     else if (e.k === 3) {
-      const i = ART.hiveInfo(G.up.super), x = X(e.x + i.w * .5 - 4), y = Y(e.y - 4, 0), w = i.h * .42 * Z, h = 15 * Z;
-      ctx.moveTo(x, y - h); ctx.lineTo(x + w, y - h * 1.5); ctx.lineTo(x + w, y + h * .2); ctx.lineTo(x, y + h * .7); ctx.closePath();
+      const i = ART.hiveInfo(G.up.super);       // a soft patch thrown to the right, longer as the hive grows taller
+      blob(X(e.x + i.w * .5 + i.h * .14), Y(e.y - 10, 0), (i.h * .26 + 8) * Z, 13 * Z); blob(X(e.x + i.w * .32), Y(e.y - 4, 0), i.w * .42 * Z, 10 * Z);
     } else if (e.k === 4 && e.z > 3 && e.type !== 'mote') blob(X(e.x + e.z * .3), Y(e.y - e.z * .12, 0), 4 * Z, 1.8 * Z);
   }
   ctx.fill(); ctx.globalCompositeOperation = 'source-over';
 }
 function drawSky() {            // things behind the island: the rainbow
   if (rainbowT <= 0) return;
-  const cx = X((land.x0 + land.x1) / 2), cy = Y((land.y0 + land.y1) / 2, 0), R = ((land.x1 - land.x0) * .5 + 30) * Z, w = Math.max(2, Math.round(5 * Z));
+  const cx = X((land.x0 + land.x1) / 2), cy = Y((land.y0 + land.y1) / 2, 0), w = Math.max(2, Math.round(5 * Z));
+  const R = Math.min(((land.x1 - land.x0) * .5 + 30) * Z, cy - pad.t * dpr / ps - 6);       // the crown stays below the HUD
+  if (R < 9 * w) return;
   ctx.globalAlpha = .55 * Math.min(1, rainbowT / 4, (26 - rainbowT) / 3); ctx.lineWidth = w;
-  ['#ff6b6b', '#ffa94d', '#ffe066', '#8ce99a', '#74c0fc', '#b197fc'].forEach((c, i) => { ctx.strokeStyle = c; ctx.beginPath(); ctx.arc(cx, cy, R - i * w, Math.PI, 0); ctx.stroke(); });
+  ['#ff6b6b', '#ffa94d', '#ffe066', '#8ce99a', '#74c0fc', '#b197fc'].forEach((c, i) => {
+    const g = ctx.createLinearGradient(0, cy - R, 0, cy);       // each band fades out towards its feet, so they melt away instead of ending in a cut
+    g.addColorStop(0, c); g.addColorStop(.5, c); g.addColorStop(.95, c + '00');
+    ctx.strokeStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R - i * w, Math.PI, 0); ctx.stroke();
+  });
   ctx.globalAlpha = 1;
 }
 function drawLights() {         // night tint over everything already drawn, then the things that glow through it
@@ -3738,6 +3825,7 @@ function render() {
   drawShadows();
   for (let i = 0; i < ents.length; i++) drawEnt(ents[i]);
   for (const s of seeds) put(misc(30 + s.v, () => ART.seed(Z, s.v)), X(s.x), Y(s.y, s.z));
+  for (const c of critters) if (c.type === 'mote') drawMote(c);        // never hidden behind a flower: it is there to be caught
   if (hover && mode.plant) {    // ghost of the flower about to be planted
     ctx.globalAlpha = spotOk(hover[0], hover[1], mode.plant, .07) ? .75 : .25;
     const f = ART.flora[mode.plant], x = X(hover[0]), y = Y(hover[1], 0), hp = Math.round(f.h[1] * Z);
@@ -3760,14 +3848,16 @@ function render() {
 
 /* ── pointer input: drag pans, pinch / wheel zooms in steps, a quick tap goes to tapAt() ── */
 const ptrs = new Map();
-let moved = 0, downAt = 0, pinch = 0, wheelAcc = 0, heard = false;
+let moved = 0, downAt = 0, downP = null, pinch = 0, wheelAcc = 0, heard = false;
 const toBuf = (e) => [e.clientX * dpr / ps, e.clientY * dpr / ps];
 const toWorld = (bx, by) => [(bx + ox) / Z, (by + oy) / (KY * Z)];
 const span = () => { const [a, b] = [...ptrs.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
 cv.addEventListener('pointerdown', (e) => {
   if (!heard) heard = ACT.start();       // first touch also wakes the audio, whatever the UI did
+  if ((e.pointerType === 'mouse' && e.button !== 0) || ptrs.size >= 2) return;      // main button only; a third finger is ignored
   cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, toBuf(e));
-  if (ptrs.size === 1) { moved = 0; downAt = performance.now(); cv.style.cursor = 'grabbing'; } else if (ptrs.size === 2) { pinch = span(); moved = 99; }
+  if (ptrs.size === 1) { moved = 0; downP = toBuf(e); downAt = performance.now(); cv.style.cursor = 'grabbing'; }
+  else { pinch = span(); moved = 99; cam.auto = false; cam.follow = 0; }
 });
 cv.addEventListener('pointermove', (e) => {
   const p = toBuf(e), o = ptrs.get(e.pointerId);
@@ -3775,25 +3865,26 @@ cv.addEventListener('pointermove', (e) => {
   if (!o) return;
   ptrs.set(e.pointerId, p);
   if (ptrs.size === 2) {
+    cam.x -= (p[0] - o[0]) / (2 * Z); cam.y -= (p[1] - o[1]) / (2 * KY * Z);       // the pair's midpoint drags the view (a pure pinch cancels out)
     const d = span(), [a, b] = [...ptrs.values()];
-    if (d > pinch * 1.12 || d < pinch * .89) { cam.auto = false; setZoom(cam.zi + (d > pinch ? 1 : -1), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); pinch = d; }
+    if (d > pinch * 1.12 || d < pinch * .89) { zoomTo(zNow() + (d > pinch ? 1 : -1), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); pinch = d; }
     return;
   }
-  moved += Math.abs(p[0] - o[0]) + Math.abs(p[1] - o[1]);
+  moved = Math.max(moved, Math.hypot(p[0] - downP[0], p[1] - downP[1]));       // distance from where the finger landed: a wobble is still a tap
   if (moved > 10 * dpr / ps) { cam.auto = false; cam.follow = 0; cam.x -= (p[0] - o[0]) / Z; cam.y -= (p[1] - o[1]) / (KY * Z); }
 });
 const lift = (e) => {
   const p = ptrs.get(e.pointerId);
   if (!ptrs.delete(e.pointerId)) return;
   cv.style.cursor = '';
-  if (e.type === 'pointerup' && !ptrs.size && moved <= 10 * dpr / ps && performance.now() - downAt < 600) tapAt(p[0], p[1]);
+  if (e.type === 'pointerup' && !ptrs.size && moved <= 10 * dpr / ps && performance.now() - downAt < 600) tapAt(p[0], p[1], e.pointerType !== 'touch');
 };
 cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', lift);
 cv.addEventListener('pointerleave', () => { hover = null; });
 cv.addEventListener('wheel', (e) => {
   e.preventDefault();
   wheelAcc += e.deltaY * (e.deltaMode ? 30 : 1);
-  if (Math.abs(wheelAcc) >= 60) { const [x, y] = toBuf(e); cam.auto = false; setZoom(cam.zi + (wheelAcc < 0 ? 1 : -1), x, y); wheelAcc = 0; }
+  if (Math.abs(wheelAcc) >= 60) { const [x, y] = toBuf(e); cam.auto = false; cam.follow = 0; zoomTo(zNow() + (wheelAcc < 0 ? 1 : -1), x, y); wheelAcc = 0; }
 }, { passive: false });
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('gesturestart', (e) => e.preventDefault());       // iOS Safari: never pinch-zoom the page itself
@@ -3801,7 +3892,7 @@ window.addEventListener('resize', resize);
 
 /* Buzzville · engine API — queries (Q), actions (ACT), tap handling, boot and the frame loop */
 const upCost = (id) => Math.round(CFG.UP[id].base * CFG.UP[id].mul ** G.up[id]);
-const seedCost = (id) => Math.round(SP[id].cost * (1 + G.stats.planted * .04));
+const seedCost = (id) => Math.round(SP[id].cost * (1 + (G.stats.planted - (G.stats.planted0 || 0)) * .04));      // dearer with every seed sown by hand in this colony
 const beeById = (id) => G.bees.find((b) => b.id === id);
 const deny = () => { sfx('deny'); return false; };
 let started = false;
@@ -3836,12 +3927,13 @@ const Q = {
   beeIcon: (b, px) => icon((z) => ART.bee(z, b.gold ? 5 : KIND[b.role], 0, 1), px),
   speciesIcon: (id, px, gold) => icon((z) => ART.flora[id].head(z, 1, 0, true, !!gold), px),
   hiveIcon: (px) => icon((z) => ART.hive(z, G.up.super), px),
+  following: () => cam.follow,      // id of the bee the camera is chasing, or 0
   canPrestige: () => G.level >= 15,
   prestigeGain: () => Math.max(1, Math.floor((G.level - 9) / 3)),
   nextUnlock() {
     for (let l = G.level + 1; l <= CFG.MAXLV; l++) {
       const s = SPIDS.find((id) => SP[id].lv === l), u = UPIDS.find((id) => CFG.UP[id].lv === l);
-      if (s || u || CFG.FEATS[l]) return { level: l, text: s ? DATA.species[s].name : u ? DATA.upgrades[u].name : CFG.FEATS[l] };
+      if (s || u || CFG.FEATS[l]) return { level: l, text: s ? DATA.species[s].name : u ? DATA.upgrades[u].name : { 10: 'Shooting stars', 15: 'New Colony' }[l] || CFG.FEATS[l] };      // short: it has to fit the HUD
     }
     return null;
   },
@@ -3861,7 +3953,16 @@ const ACT = {
     const u = CFG.UP[id];
     if (!u || G.level < u.lv || G.up[id] >= u.max || G.honey < upCost(id)) return deny();
     G.honey -= upCost(id); G.up[id]++; G.stats.upgrades++; sfx('buy');
-    if (id === 'pond') { setPond(); tiles.clear(); for (const p of G.plants) p.wet = Math.hypot(p.x - CFG.POND[0], p.y - CFG.POND[1]) < 150 + 40 * G.up.pond; spawnWildlife(); }
+    if (id === 'pond') {
+      setPond(); tiles.clear();
+      for (const p of [...G.plants]) if (pondAt(p.x, p.y) > .2) {       // the water rose over these: each drifts off as a seed to dry ground nearby
+        const s = seedSpot(p, p.sp, 1.6);
+        puff(p.x, p.y, 4, 6, '#d8ecf5', 26, .5, 80); removePlant(p);
+        if (s) launchSeed(p.x, p.y, 8, s[0], s[1], p.sp, p.gold); else earn(seedCost(p.sp) * .25, true);
+      }
+      for (const p of G.plants) p.wet = Math.hypot(p.x - CFG.POND[0], p.y - CFG.POND[1]) < 150 + 40 * G.up.pond;
+      spawnWildlife();
+    }
     if (id === 'super') { const [x, y, z] = hivePt('roof'); puff(x, y, z, 14, '#ffffff', 60, 1, 60); }
     return true;
   },
@@ -3882,25 +3983,27 @@ const ACT = {
   },
   setting(k, v) {
     G.set[k] = v;
-    if (k === 'px') resize();
+    if (k === 'px') { psBoost = 0; resize(); }       // choosing a size also takes back any automatic coarsening
     if ((k === 'sfx' || k === 'music') && typeof AU !== 'undefined') AU.vol(G.set.sfx, G.set.music);
     return true;
   },
   exportSave: () => btoa(unescape(encodeURIComponent(JSON.stringify(pack())))),
   importSave(str) {
-    try {
-      const o = JSON.parse(decodeURIComponent(escape(atob(String(str).trim()))));
-      if (o.v !== 1 || !Array.isArray(o.plants) || !Array.isArray(o.bees) || !o.land.length) return false;
-      unpack(o); enter();
-      return true;
-    } catch (e) { return false; }
+    let o;
+    try { o = JSON.parse(decodeURIComponent(escape(atob(String(str).trim())))); } catch (e) { return false; }
+    if (!o || o.v !== 1 || !Array.isArray(o.plants) || !Array.isArray(o.bees) || !Array.isArray(o.land)) return false;
+    const back = pack();
+    let ok = true;
+    try { unpack(o); buildWorld(); } catch (e) { ok = false; unpack(back); buildWorld(); }      // a code that cannot be built leaves the running garden as it was
+    enter();
+    return ok;
   },
-  reset() { setState(freshState()); newGarden(); enter(); return true; },
+  reset() { const set = G.set; setState(freshState()); G.set = set; newGarden(); enter(); return true; },      // a fresh garden, the player's settings stay
   prestige() {          // the Queen swarms: fresh island, three veteran bees come along, Royal Combs boost everything
     if (!Q.canPrestige()) return false;
     const gain = Q.prestigeGain(), founders = [...G.bees].sort((a, b) => b.honey - a.honey).slice(0, 3), s = freshState();
     Object.assign(s, { combs: G.combs + gain, honeyTotal: G.honeyTotal, ach: G.ach, seen: G.seen, set: G.set, stats: G.stats, nid: G.nid });
-    setState(s); G.stats.prestiges++;
+    setState(s); G.stats.prestiges++; G.stats.planted0 = G.stats.planted;
     newGarden(founders); enter();
     sfx('prestige'); say('prestige', { name: G.queen, n: gain }, '👑', 'good');
     return true;
@@ -3912,14 +4015,16 @@ const ACT = {
 };
 /** after any wholesale state swap: fresh caches, camera home, tell the UI, persist */
 function enter() {
-  sel = null; mode.plant = null; cam.auto = true; cam.follow = 0; tiles.clear(); sprites.clear();
+  sel = null; mode.plant = null; cam.auto = true; cam.follow = 0;
+  resize();           // fresh sprite and tile caches, and the pixel size this state's settings ask for
+  if (typeof AU !== 'undefined') { AU.rain(false); AU.vol(G.set.sfx, G.set.music); }       // no shower follows us across, and the volume is this state's
   BUS.emit('select', null); BUS.emit('mode', { plant: null }); BUS.emit('hud'); BUS.emit('tick');
   save();
 }
 
 /* ── taps ── */
-function tapAt(bx, by) {
-  const hr = Math.max(8, 20 * dpr / ps), [wx, wy] = toWorld(bx, by);    // hr = a fingertip in buffer pixels
+function tapAt(bx, by, fine) {      // fine = a mouse or pen: a point, not a fingertip
+  const hr = Math.max(fine ? 4 : 8, (fine ? 9 : 20) * dpr / ps), [wx, wy] = toWorld(bx, by);    // hr = the pointer's reach in buffer pixels
   for (const s of stars) { const [x, y] = starPos(s); if (Math.hypot(x - bx, y - by) < hr * 3) return wish(s); }
   let best = null, bd = (hr * 1.4) ** 2;
   for (const c of critters) {
@@ -3928,12 +4033,14 @@ function tapAt(bx, by) {
     if (d < bd) { bd = d; best = c; }
   }
   if (best) return tapCritter(best);
+  if (mode.plant) return plantAt(wx, wy);
   let bee = null; bd = hr * hr;
   for (const b of G.bees) if (b.st !== 'rest') { const d = (X(b.x) - bx) ** 2 + (Y(b.y, b.z) - by) ** 2; if (d < bd) { bd = d; bee = b; } }
   const meet = () => { sel = bee; bee.boop = .4; sfx('tap'); BUS.emit('select', { type: 'bee', id: bee.id }); };
-  if (bee && bd < hr * hr * .36) return meet();     // squarely on a bee. A near miss only counts once nothing bigger is under the finger
-  if (mode.plant) return plantAt(wx, wy);
+  const onBee = bee && bd < Math.max(3, (fine ? 5 : 7) * dpr / ps) ** 2;      // squarely on her, not just near
+  const i = ART.hiveInfo(G.up.super), hx = X(CFG.HIVE[0]), hy = Y(CFG.HIVE[1], 0), onHive = Math.abs(bx - hx) <= i.w * Z / 2 + 2 && by <= hy + 2 && by >= hy - i.h * Z;
   for (const p of G.plants) {       // front-most plant whose bloom or stem is under the finger
+    if (onHive && p.y < CFG.HIVE[1]) continue;       // drawn behind the hive: the hive is what was touched
     const f = ART.flora[p.sp], sx = X(p.x), gy = Y(p.y, 0), ty = Y(p.y, p.hs);
     if (Math.abs(sx - bx) > (f.headR + 30) * Z + hr || by > gy + hr + 10 * Z || by < ty - (f.headR + 120) * Z - hr) continue;      // nowhere near
     let hit = (sx - bx) ** 2 + (gy - 3 * Z - by) ** 2 <= hr * hr;        // the foot: all there is of a sprout
@@ -3944,10 +4051,11 @@ function tapAt(bx, by) {
     }
     if (hit && (!best || p.y > best.y)) best = p;
   }
-  if (best) return tapPlant(best);
-  const i = ART.hiveInfo(G.up.super), hx = X(CFG.HIVE[0]), hy = Y(CFG.HIVE[1], 0);
-  if (Math.abs(bx - hx) <= i.w * Z / 2 + 2 && by <= hy + 2 && by >= hy - i.h * Z) { sel = null; sfx('tap'); return BUS.emit('select', { type: 'hive' }); }
-  if (bee) return meet();
+  // bees are small and everywhere, so a flower keeps its tap while it has something to give (a tickle, a drink) or is the marked one; else a bee squarely under the finger wins
+  if (best) return onBee && best.tk > 0 && sel !== best ? meet() : tapPlant(best);
+  if (onBee) return meet();
+  if (onHive) { sel = null; sfx('tap'); return BUS.emit('select', { type: 'hive' }); }
+  if (bee) return meet();           // near enough, with nothing bigger there
   if (pondAt(wx, wy) >= .3) return tapPond(wx, wy);
   sel = null; BUS.emit('select', null);
 }
@@ -4005,7 +4113,8 @@ function plantAt(x, y) {
 /* ── time away: closed tab or hidden tab. Credits a share of the measured income and lets plants finish growing ── */
 function away(secs) {
   if (secs < 20) return null;
-  const eff = Math.min(secs, (2 + 2 * G.up.larder) * 3600), honey = G.rate * eff * .6, xp = G.xpRate * eff * .6;
+  const eff = Math.min(secs, (2 + 2 * G.up.larder) * 3600), L = G.level, top = CFG.MAXLV;
+  const honey = G.rate * eff * .5, xp = Math.min(G.xpRate * eff * .5, xpNeed(L) + xpNeed(Math.min(top, L + 1)) + xpNeed(Math.min(top, L + 2)));     // half pay, and at most three levels: a night away must not skip the game
   for (const p of G.plants) {
     if (p.g < 1) { p.g = Math.min(1, p.g + eff / SP[p.sp].grow); grown(p); if (p.g >= 1) matured(p, true); }
     p.nectar = p.g >= 1 ? SP[p.sp].cap : 0;
@@ -4030,16 +4139,21 @@ function frame(t) {
   if (raw > 5) away(raw);       // the browser stopped drawing us for a while (covered window): credit the gap
   update(dt); updateCam(dt); render(); ambience(dt);
   if ((saveT += dt) > 15) { saveT = 0; save(); }
-  slow = dt > .034 ? slow + dt : Math.max(0, slow - dt * .5);       // struggling device → chunkier pixels, fewer of them
+  if (settle > 0) settle--;     // the frames after a zoom or resize rebuild their caches: that is not the device being slow
+  else slow = dt > .034 ? slow + dt : Math.max(0, slow - dt * .5);       // struggling device → chunkier pixels, fewer of them
   if (slow > 4 && psBoost < 3) { psBoost++; slow = 0; resize(); }
 }
 const ENGINE = {
   simulate,
   boot(hot) {
-    const o = (hot && hot.v === 1 && hot.plants ? hot : null) || loadSaved();
-    if (o) { unpack(o); buildWorld(); } else { setState(freshState()); newGarden(); }
-    G.stats.sessions++;
-    const gone = o ? away((Date.now() - o.t) / 1000) : null;
+    let o = (hot && hot.v === 1 && hot.plants ? hot : null) || loadSaved();
+    if (o) try { unpack(o); buildWorld(); } catch (e) {      // an unreadable save is set aside, not lost, and a fresh garden starts
+      try { localStorage.setItem(CFG.SAVE + '-unread', JSON.stringify(o)); } catch (e2) { /* no storage */ }
+      o = null;
+    }
+    if (!o) { setState(freshState()); newGarden(); }
+    if (!o || Date.now() - G.t > 30 * 60e3) G.stats.sessions++;       // a visit, not a page reload
+    const gone = o ? away((Date.now() - G.t) / 1000) : null;
     resize();
     cam.zi = 0; cam.zi = fitZoom(); Z = ZS[cam.zi]; cam.x = (land.x0 + land.x1) / 2; cam.y = (land.y0 + land.y1) / 2 - 185;
     BUS.emit('ready');
@@ -4057,8 +4171,8 @@ const ENGINE = {
       if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
       const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
       if (d) { cam.auto = false; cam.follow = 0; cam.x += d[0] * 40 / Z; cam.y += d[1] * 40 / (KY * Z); e.preventDefault(); }
-      else if (e.key === '+' || e.key === '=') { cam.auto = false; setZoom(cam.zi + 1); }
-      else if (e.key === '-') { cam.auto = false; setZoom(cam.zi - 1); }
+      else if (e.key === '+' || e.key === '=') { cam.auto = false; zoomTo(zNow() + 1); }
+      else if (e.key === '-') { cam.auto = false; zoomTo(zNow() - 1); }
     });
     if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(pack);
     requestAnimationFrame((t) => { lastT = t; requestAnimationFrame(frame); });
@@ -4900,9 +5014,14 @@ const UI = (() => {
   return { open, close };
 })();
 
-/* Buzzville · start-up. Inside a Claude artifact the host may hand back the last snapshot; elsewhere the save is in localStorage. */
-if (window.claude?.hot?.ready) window.claude.hot.ready((d) => ENGINE.boot(d));
-else ENGINE.boot(window.claude?.hot?.data);
+/* Buzzville · boot — through the host's hot-reload hook when there is one (it hands back the last snapshot), plainly otherwise */
+(() => {
+  let up = false;
+  const go = (d) => { if (!up) { up = true; ENGINE.boot(d); } };
+  const hot = window.claude && window.claude.hot;
+  if (hot && hot.ready) { hot.ready(go); setTimeout(go, 2500, hot.data); }      // a host that never answers must not leave a blank page
+  else go(hot && hot.data);
+})();
 </script>
 </body>
 </html>

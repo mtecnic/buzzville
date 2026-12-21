@@ -266,7 +266,7 @@
 
   const flora = (h, stemW, stem, headR, landR, landY, leaves, head, leaf) => ({ h, stemW, stem, headR, landR, landY, leaves, head, leaf });
   Object.assign(ART.flora, {
-    sunflower: flora([110, 160], 9, [P.stemLt, P.stem, P.stemDk], 50, 18, 0, 3, sunHead, sunLeaf),
+    sunflower: flora([110, 160], 9, [P.stemLt, P.stem, P.stemDk], 50, 18, 0, 2, sunHead, sunLeaf),
     clover: flora([14, 21], 1.5, [P.stemLt, P.stem, P.stemDk], 4, 2, 0, 2, cloverHead, cloverLeaf),
     daisy: flora([30, 44], 2, ['#6aa04a', '#4f8339', '#33592a'], 13, 4, 0, 2, daisyHead, fanLeaf([[.25, 9, 4.6]], [.3, .7, .3, .5])),
     poppy: flora([40, 58], 2, ['#7aa35e', '#5c8549', '#3c5c33'], 15, 4.5, 0, 2, poppyHead,

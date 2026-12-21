@@ -4,8 +4,17 @@ const KY = CFG.KY, TS = 128;                                              // gro
 const ZS = Array.from({ length: 22 }, (_, i) => 2 ** ((i - 12) / 6));     // zoom steps .25 … 2.83 (index 12 = 1)
 const cam = { x: 0, y: -170, zi: 12, auto: true, follow: 0, cx: 0, cy: 0 };      // cx,cy = buffer point where (x,y) shows: the middle of what the UI leaves free
 const pad = { t: 0, b: 0, r: 0, s: 0 };     // CSS px covered by the UI (ACT.inset)
-const sprites = new Map(), tiles = new Map();
-let Z = 1, bw = 0, bh = 0, ps = 2, dpr = 1, ox = 0, oy = 0, frameN = 0, light = 1, wind = 1, slow = 0, psBoost = 0, sel = null, hover = null;
+const tiles = new Map(), spriteSets = new Map();      // spriteSets: zoom step → its sprite cache. The last three stay, so zooming back and forth redraws nothing
+let sprites = new Map();
+let Z = 1, bw = 0, bh = 0, ps = 2, dpr = 1, ox = 0, oy = 0, frameN = 0, light = 1, wind = 1, slow = 0, settle = 0, psBoost = 0, sel = null, hover = null;
+const SPI = Object.fromEntries(SPIDS.map((s, i) => [s, i]));
+function useSprites(zi) {       // switch to zoom step zi's cache, most recently used last; an evicted set gives its canvases back
+  let s = spriteSets.get(zi);
+  spriteSets.delete(zi); spriteSets.set(zi, s || (s = new Map()));
+  if (spriteSets.size > 3) { const k = spriteSets.keys().next().value; for (const q of spriteSets.get(k).values()) q.c.width = 0; spriteSets.delete(k); }
+  sprites = s;
+}
+function dropSprites() { for (const s of spriteSets.values()) for (const q of s.values()) q.c.width = 0; spriteSets.clear(); useSprites(cam.zi); }
 
 /* world → buffer pixels (integers, so sprites never shimmer) */
 const X = (x) => Math.round(x * Z) - ox;
@@ -13,11 +22,15 @@ const Y = (y, z) => Math.round(y * KY * Z - z * Z) - oy;
 const spr = (key, gen) => { let s = sprites.get(key); if (!s) sprites.set(key, s = gen()); return s; };
 const put = (s, x, y) => ctx.drawImage(s.c, x - s.ax, y - s.ay);
 
-/* ── sprite lookups (numeric keys → no per-frame garbage) ── */
-const headSpr = (p) => spr(1e6 + SPIDS.indexOf(p.sp) * 1000 + p.bq * 100 + p.v * 10 + (p.nectar >= 1 ? 2 : 0) + (p.gold ? 1 : 0),
-  () => ART.flora[p.sp].head(Z, p.bq / 5, p.v, p.nectar >= 1, p.gold));
-const leafSpr = (sp, side, v, q) => spr(2e6 + q * 2000 + SPIDS.indexOf(sp) * 100 + (side > 0 ? 10 : 0) + v, () => ART.flora[sp].leaf(Z * [.55, .78, 1][q], side, v));     // q = how grown: 0 small … 2 full
-const beeSpr = (kind, pose, dir) => spr(4e6 + kind * 100 + pose * 10 + (dir > 0 ? 1 : 0), () => ART.bee(Z, kind, pose, dir > 0 ? 1 : -1));
+/* ── sprite lookups: numeric keys, and the generator closure is only built on a miss → next to no per-frame garbage ── */
+const headMiss = (p, k) => spr(k, () => ART.flora[p.sp].head(Z, p.bq / 5, p.v, p.nectar >= 1, p.gold));
+const headSpr = (p) => { const k = 1e6 + SPI[p.sp] * 1000 + p.bq * 100 + p.v * 10 + (p.nectar >= 1 ? 2 : 0) + (p.gold ? 1 : 0); return sprites.get(k) || headMiss(p, k); };
+const leafMiss = (sp, side, v, q, k) => spr(k, () => ART.flora[sp].leaf(Z * [.55, .78, 1][q], side, v));
+const leafSpr = (sp, side, v, q) => { const k = 2e6 + q * 2000 + SPI[sp] * 100 + (side > 0 ? 10 : 0) + v; return sprites.get(k) || leafMiss(sp, side, v, q, k); };     // q = how grown: 0 small … 2 full
+const beeMiss = (kind, pose, dir, k) => spr(k, () => ART.bee(Z, kind, pose, dir > 0 ? 1 : -1));
+const beeSpr = (kind, pose, dir) => { const k = 4e6 + kind * 100 + pose * 10 + (dir > 0 ? 1 : 0); return sprites.get(k) || beeMiss(kind, pose, dir, k); };
+const decorMiss = (e, k) => spr(k, () => (e.peb ? ART.pebble(Z, e.v) : ART.tuft(Z, e.v)));
+const decorSpr = (e) => { const k = 3e6 + (e.peb ? 20 : 10) + e.v; return sprites.get(k) || decorMiss(e, k); };
 const misc = (n, gen) => spr(3e6 + n, gen);
 
 /* tiny 3×5 pixel font for the floating "+12k" labels */
@@ -102,16 +115,33 @@ function drawGround() {
 }
 
 /* ── camera ── */
-function setZoom(zi, px, py) {      // px,py = buffer point that should stay put (defaults to the centre)
+function setZoom(zi, px, py) {      // redraw at zoom step zi from the next frame on. px,py = buffer point that stays put (default: the middle)
   zi = clamp(zi, 0, ZS.length - 1);
   if (zi === cam.zi) return;
   const old = Z;
   if (px !== undefined) { cam.x += (px - cam.cx) * (1 / old - 1 / ZS[zi]); cam.y += (py - cam.cy) * (1 / old - 1 / ZS[zi]) / KY; }
-  cam.zi = zi; Z = ZS[zi]; sprites.clear(); tiles.clear();
-  if (G.set.motion) {           // ease the jump between pixel-perfect zoom steps with a quick CSS scale
-    cv.style.transition = 'none'; cv.style.transform = `scale(${old / Z})`; void cv.offsetWidth;
-    cv.style.transition = 'transform .25s ease-out'; cv.style.transform = 'none';
-  }
+  cam.zi = zi; Z = ZS[zi]; useSprites(zi); tiles.clear(); settle = 30;
+}
+/* A zoom gesture: the last frame is scaled at once with a CSS transform; the pixel-perfect redraw (new sprites, new ground) waits until the
+   gesture rests, so a whole pinch costs one rebuild, not one per step. zPend = the step the picture is heading for, -1 = none */
+let zPend = -1, zAt = 0, zAx = 0, zAy = 0;
+const zNow = () => (zPend < 0 ? cam.zi : zPend);
+function zoomTo(zi, px, py) {
+  zi = clamp(zi, 0, ZS.length - 1);
+  if (px === undefined) { px = cam.cx; py = cam.cy; }
+  if (zi === zNow()) return;
+  if (!G.set.motion) return setZoom(zi, px, py);
+  zPend = zi; zAx = px; zAy = py; zAt = performance.now() + 130;
+  const k = ZS[zi] / Z;
+  cv.style.transformOrigin = `${px * ps / dpr}px ${py * ps / dpr}px`;
+  cv.style.transition = 'transform .12s ease-out'; cv.style.transform = `scale(${k})`;
+  if (k < .8) commitZoom();     // far out the shrunken frame would leave wide empty margins: redraw now
+}
+function commitZoom(drop) {     // drop = forget the pending step instead of taking it
+  if (zPend < 0) return;
+  const zi = zPend; zPend = -1;
+  cv.style.transition = 'none'; cv.style.transform = 'none';
+  if (!drop) setZoom(zi, zAx, zAy);
 }
 function fitZoom() {            // largest zoom step that shows the whole garden between HUD and dock
   const zf = Math.min(bw * .92 / (land.x1 - land.x0 + 50), (bh - (pad.t + pad.b) * dpr / ps) * .96 / ((land.y1 - land.y0) * KY + 185));
@@ -122,7 +152,17 @@ function updateCam(dt) {
   let tx = cam.x, ty = cam.y;
   const b = cam.follow && G.bees.find((q) => q.id === cam.follow);
   if (b) { if (b.st !== 'rest') { tx = b.x; ty = b.y - b.z / KY; } }
-  else if (cam.auto) { setZoom(fitZoom()); tx = (land.x0 + land.x1) / 2; ty = (land.y0 + land.y1) / 2 - 185; }      // 185 wu of headroom for the tallest flowers
+  else if (cam.auto) {
+    commitZoom(true);
+    const old = Z; setZoom(fitZoom());
+    if (Z < old && G.set.motion) {      // the garden outgrew the view: ease out to the wider one (the frame starts enlarged, so no margin shows)
+      cv.style.transformOrigin = `${cam.cx * ps / dpr}px ${cam.cy * ps / dpr}px`;
+      cv.style.transition = 'none'; cv.style.transform = `scale(${old / Z})`; void cv.offsetWidth;
+      cv.style.transition = 'transform .3s ease-out'; cv.style.transform = 'none';
+    }
+    tx = (land.x0 + land.x1) / 2; ty = (land.y0 + land.y1) / 2 - 185;      // 185 wu of headroom for the tallest flowers
+  }
+  if (zPend >= 0 && performance.now() >= zAt) commitZoom();
   const k = 1 - Math.exp(-dt * 3.5), u = dpr / ps;
   cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
   cam.cx += ((bw - pad.r * u) / 2 - cam.cx) * k; cam.cy += ((bh + (pad.t - pad.b - pad.s) * u) / 2 - cam.cy) * k;
@@ -135,7 +175,7 @@ function resize() {
   bw = Math.ceil(W * dpr / ps); bh = Math.ceil(H * dpr / ps);
   cv.width = bw; cv.height = bh; cv.style.width = bw * ps / dpr + 'px'; cv.style.height = bh * ps / dpr + 'px';
   ctx.imageSmoothingEnabled = false;
-  sprites.clear();              // the label font scale depends on ps
+  commitZoom(true); dropSprites(); tiles.clear(); settle = 30;     // the label font scale depends on ps, the tiles on the buffer
   cam.cx = (bw - pad.r * dpr / ps) / 2; cam.cy = (bh + (pad.t - pad.b - pad.s) * dpr / ps) / 2;
 }
 
@@ -179,7 +219,7 @@ function drawEnt(e) {
       return;
     }
     case 2:
-      if (e.ok) put(e.peb ? misc(20 + e.v, () => ART.pebble(Z, e.v)) : misc(10 + e.v, () => ART.tuft(Z, e.v)), X(e.x), Y(e.y, 0));
+      if (e.ok) put(decorSpr(e), X(e.x), Y(e.y, 0));
       return;
     case 3: return put(misc(40 + G.up.super, () => ART.hive(Z, G.up.super)), X(e.x), Y(e.y, 0));
     case 4: {
@@ -189,41 +229,50 @@ function drawEnt(e) {
       else if (e.type === 'frog') put(misc(70 + e.pose, () => ART.frog(Z, e.pose)), sx, sy);
       else if (e.type === 'queen') put(beeSpr(4, 2, e.dir), sx, sy);
       else if (e.type === 'wasp') { const pose = (frameN >> 1) & 1; put(spr(6e6 + pose * 10 + d, () => ART.wasp(Z, pose, e.dir)), sx, sy); }
-      else {                    // golden pollen mote: a twinkling plus-shaped glow
-        const r = Math.max(1, Math.round(1.6 * Z)), tw = (frameN >> 3) & 1;
-        ctx.fillStyle = '#ffe27a'; ctx.fillRect(sx - r * 2 - tw, sy, r * 4 + 1 + tw * 2, 1); ctx.fillRect(sx, sy - r * 2 - tw, 1, r * 4 + 1 + tw * 2);
-        ctx.fillStyle = '#ffc93c'; ctx.fillRect(sx - r, sy - r, r * 2 + 1, r * 2 + 1);
-        ctx.fillStyle = '#fffbe0'; ctx.fillRect(sx - (r >> 1), sy - (r >> 1), r, r);
-      }
-    }
+    }       // (golden pollen motes are drawn last, over everything: see render)
   }
+}
+function drawMote(c) {          // a twinkling plus-shaped glow
+  const sx = X(c.x), sy = Y(c.y, c.z), r = Math.max(1, Math.round(1.6 * Z)), tw = (frameN >> 3) & 1;
+  ctx.fillStyle = '#ffe27a'; ctx.fillRect(sx - r * 2 - tw, sy, r * 4 + 1 + tw * 2, 1); ctx.fillRect(sx, sy - r * 2 - tw, 1, r * 4 + 1 + tw * 2);
+  ctx.fillStyle = '#ffc93c'; ctx.fillRect(sx - r, sy - r, r * 2 + 1, r * 2 + 1);
+  ctx.fillStyle = '#fffbe0'; ctx.fillRect(sx - (r >> 1), sy - (r >> 1), r, r);
 }
 function drawShadows() {        // one path, one fill: overlapping shadows never double-darken
   ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = 'rgba(26,28,8,.32)'; ctx.beginPath();
   const blob = (x, y, rx, ry) => { if (x > -rx && x < bw + rx && y > -ry && y < bh + ry) { ctx.moveTo(x + rx, y); ctx.ellipse(x, y, rx, ry, 0, 0, 6.2832); } };
   for (const e of ents) {
     if (e.k === 0) {
-      const f = ART.flora[e.sp], bx = X(e.x), by = Y(e.y, 0);
+      const f = ART.flora[e.sp], bx = X(e.x), by = Y(e.y, 0), m = (e.hs * .45 + f.headR) * Z + 4;
+      if (bx < -m || bx > bw + m || by < -m || by > bh + m) continue;
       if (!f.h[1]) { blob(X(e.x + f.headR * .3 * e.g), by, f.headR * .85 * e.g * Z, f.headR * .4 * e.g * Z); continue; }
       const hx = X(e.x + e.hs * .4), hy = Y(e.y - e.hs * .2, 0), R = f.headR * (.25 + .11 * e.bq) * Z;
-      blob(bx + Math.round(2 * Z), by, f.stemW * 1.5 * Z * Math.min(1, e.g * 3), f.stemW * .7 * Z * Math.min(1, e.g * 3));
+      const fat = f.stemW * Z >= 2.2;       // hair-thin stems throw no shadow worth a path of their own: zoomed out, that is most of the garden
+      if (fat) blob(bx + Math.round(2 * Z), by, f.stemW * 1.5 * Z * Math.min(1, e.g * 3), f.stemW * .7 * Z * Math.min(1, e.g * 3));
       if (e.hs < 4) continue;
       blob(hx, hy, R * .95, R * .5);
+      if (!fat) continue;
       const dx = hx - bx, dy = hy - by, L = Math.hypot(dx, dy) || 1, w = Math.max(.8, f.stemW * Z * .4), nx = -dy / L * w, ny = dx / L * w;
       ctx.moveTo(bx - nx, by - ny); ctx.lineTo(hx - nx, hy - ny); ctx.lineTo(hx + nx, hy + ny); ctx.lineTo(bx + nx, by + ny); ctx.closePath();
     } else if (e.k === 1) { if (e.st !== 'rest' && e.st !== 'sip' && e.z > 3) blob(X(e.x + e.z * .3), Y(e.y - e.z * .12, 0), 3.2 * Z, 1.5 * Z); }
     else if (e.k === 3) {
-      const i = ART.hiveInfo(G.up.super), x = X(e.x + i.w * .5 - 4), y = Y(e.y - 4, 0), w = i.h * .42 * Z, h = 15 * Z;
-      ctx.moveTo(x, y - h); ctx.lineTo(x + w, y - h * 1.5); ctx.lineTo(x + w, y + h * .2); ctx.lineTo(x, y + h * .7); ctx.closePath();
+      const i = ART.hiveInfo(G.up.super);       // a soft patch thrown to the right, longer as the hive grows taller
+      blob(X(e.x + i.w * .5 + i.h * .14), Y(e.y - 10, 0), (i.h * .26 + 8) * Z, 13 * Z); blob(X(e.x + i.w * .32), Y(e.y - 4, 0), i.w * .42 * Z, 10 * Z);
     } else if (e.k === 4 && e.z > 3 && e.type !== 'mote') blob(X(e.x + e.z * .3), Y(e.y - e.z * .12, 0), 4 * Z, 1.8 * Z);
   }
   ctx.fill(); ctx.globalCompositeOperation = 'source-over';
 }
 function drawSky() {            // things behind the island: the rainbow
   if (rainbowT <= 0) return;
-  const cx = X((land.x0 + land.x1) / 2), cy = Y((land.y0 + land.y1) / 2, 0), R = ((land.x1 - land.x0) * .5 + 30) * Z, w = Math.max(2, Math.round(5 * Z));
+  const cx = X((land.x0 + land.x1) / 2), cy = Y((land.y0 + land.y1) / 2, 0), w = Math.max(2, Math.round(5 * Z));
+  const R = Math.min(((land.x1 - land.x0) * .5 + 30) * Z, cy - pad.t * dpr / ps - 6);       // the crown stays below the HUD
+  if (R < 9 * w) return;
   ctx.globalAlpha = .55 * Math.min(1, rainbowT / 4, (26 - rainbowT) / 3); ctx.lineWidth = w;
-  ['#ff6b6b', '#ffa94d', '#ffe066', '#8ce99a', '#74c0fc', '#b197fc'].forEach((c, i) => { ctx.strokeStyle = c; ctx.beginPath(); ctx.arc(cx, cy, R - i * w, Math.PI, 0); ctx.stroke(); });
+  ['#ff6b6b', '#ffa94d', '#ffe066', '#8ce99a', '#74c0fc', '#b197fc'].forEach((c, i) => {
+    const g = ctx.createLinearGradient(0, cy - R, 0, cy);       // each band fades out towards its feet, so they melt away instead of ending in a cut
+    g.addColorStop(0, c); g.addColorStop(.5, c); g.addColorStop(.95, c + '00');
+    ctx.strokeStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R - i * w, Math.PI, 0); ctx.stroke();
+  });
   ctx.globalAlpha = 1;
 }
 function drawLights() {         // night tint over everything already drawn, then the things that glow through it
@@ -267,6 +316,7 @@ function render() {
   drawShadows();
   for (let i = 0; i < ents.length; i++) drawEnt(ents[i]);
   for (const s of seeds) put(misc(30 + s.v, () => ART.seed(Z, s.v)), X(s.x), Y(s.y, s.z));
+  for (const c of critters) if (c.type === 'mote') drawMote(c);        // never hidden behind a flower: it is there to be caught
   if (hover && mode.plant) {    // ghost of the flower about to be planted
     ctx.globalAlpha = spotOk(hover[0], hover[1], mode.plant, .07) ? .75 : .25;
     const f = ART.flora[mode.plant], x = X(hover[0]), y = Y(hover[1], 0), hp = Math.round(f.h[1] * Z);
@@ -289,14 +339,16 @@ function render() {
 
 /* ── pointer input: drag pans, pinch / wheel zooms in steps, a quick tap goes to tapAt() ── */
 const ptrs = new Map();
-let moved = 0, downAt = 0, pinch = 0, wheelAcc = 0, heard = false;
+let moved = 0, downAt = 0, downP = null, pinch = 0, wheelAcc = 0, heard = false;
 const toBuf = (e) => [e.clientX * dpr / ps, e.clientY * dpr / ps];
 const toWorld = (bx, by) => [(bx + ox) / Z, (by + oy) / (KY * Z)];
 const span = () => { const [a, b] = [...ptrs.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
 cv.addEventListener('pointerdown', (e) => {
   if (!heard) heard = ACT.start();       // first touch also wakes the audio, whatever the UI did
+  if ((e.pointerType === 'mouse' && e.button !== 0) || ptrs.size >= 2) return;      // main button only; a third finger is ignored
   cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, toBuf(e));
-  if (ptrs.size === 1) { moved = 0; downAt = performance.now(); cv.style.cursor = 'grabbing'; } else if (ptrs.size === 2) { pinch = span(); moved = 99; }
+  if (ptrs.size === 1) { moved = 0; downP = toBuf(e); downAt = performance.now(); cv.style.cursor = 'grabbing'; }
+  else { pinch = span(); moved = 99; cam.auto = false; cam.follow = 0; }
 });
 cv.addEventListener('pointermove', (e) => {
   const p = toBuf(e), o = ptrs.get(e.pointerId);
@@ -304,25 +356,26 @@ cv.addEventListener('pointermove', (e) => {
   if (!o) return;
   ptrs.set(e.pointerId, p);
   if (ptrs.size === 2) {
+    cam.x -= (p[0] - o[0]) / (2 * Z); cam.y -= (p[1] - o[1]) / (2 * KY * Z);       // the pair's midpoint drags the view (a pure pinch cancels out)
     const d = span(), [a, b] = [...ptrs.values()];
-    if (d > pinch * 1.12 || d < pinch * .89) { cam.auto = false; setZoom(cam.zi + (d > pinch ? 1 : -1), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); pinch = d; }
+    if (d > pinch * 1.12 || d < pinch * .89) { zoomTo(zNow() + (d > pinch ? 1 : -1), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); pinch = d; }
     return;
   }
-  moved += Math.abs(p[0] - o[0]) + Math.abs(p[1] - o[1]);
+  moved = Math.max(moved, Math.hypot(p[0] - downP[0], p[1] - downP[1]));       // distance from where the finger landed: a wobble is still a tap
   if (moved > 10 * dpr / ps) { cam.auto = false; cam.follow = 0; cam.x -= (p[0] - o[0]) / Z; cam.y -= (p[1] - o[1]) / (KY * Z); }
 });
 const lift = (e) => {
   const p = ptrs.get(e.pointerId);
   if (!ptrs.delete(e.pointerId)) return;
   cv.style.cursor = '';
-  if (e.type === 'pointerup' && !ptrs.size && moved <= 10 * dpr / ps && performance.now() - downAt < 600) tapAt(p[0], p[1]);
+  if (e.type === 'pointerup' && !ptrs.size && moved <= 10 * dpr / ps && performance.now() - downAt < 600) tapAt(p[0], p[1], e.pointerType !== 'touch');
 };
 cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', lift);
 cv.addEventListener('pointerleave', () => { hover = null; });
 cv.addEventListener('wheel', (e) => {
   e.preventDefault();
   wheelAcc += e.deltaY * (e.deltaMode ? 30 : 1);
-  if (Math.abs(wheelAcc) >= 60) { const [x, y] = toBuf(e); cam.auto = false; setZoom(cam.zi + (wheelAcc < 0 ? 1 : -1), x, y); wheelAcc = 0; }
+  if (Math.abs(wheelAcc) >= 60) { const [x, y] = toBuf(e); cam.auto = false; cam.follow = 0; zoomTo(zNow() + (wheelAcc < 0 ? 1 : -1), x, y); wheelAcc = 0; }
 }, { passive: false });
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('gesturestart', (e) => e.preventDefault());       // iOS Safari: never pinch-zoom the page itself
