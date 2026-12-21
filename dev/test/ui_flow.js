@@ -35,7 +35,7 @@ const { chromium } = require('playwright');
   await pg.waitForTimeout(600); [cx, cy] = await css(p.x, p.y, p.z + 3);
   await pg.touchscreen.tap(cx, cy); await pg.waitForTimeout(400);
   ok('card follows to another flower', await open() && /Clover/.test(await title()), await title());
-  await pg.touchscreen.tap(60, 420); await pg.waitForTimeout(600);
+  await pg.touchscreen.tap(30, 140); await pg.waitForTimeout(600);      // open sky, under the HUD
   ok('tap empty closes card', !(await open()));
   await calm(false);
   // hive → shop

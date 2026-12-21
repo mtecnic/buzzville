@@ -568,6 +568,7 @@ function buildWorld() {     // (re)create every runtime structure from G
   ents.length = decor.length = seeds.length = parts.length = critters.length = stars.length = land.grow.length = 0;
   land.x0 = land.y0 = 1e9; land.x1 = land.y1 = -1e9; land.dirty = true; rainbowT = 0;
   rateAcc = xpAcc = hivePop = 0; ev.capLv = 0;
+  [ev.mote, ev.rain, ev.wasp] = G.ev0 || [50, 260, 230]; delete G.ev0;      // a loaded garden picks its event clocks up where it left them
   G.night = G.set.cycle && daylight() < .3;        // not saved: without this every load after dusk would count as a new nightfall
   setPond();
   G.land.forEach((s, i) => { hashLand(s); decorate(s, i + 1); });

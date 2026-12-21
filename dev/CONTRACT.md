@@ -5,7 +5,8 @@
 > `game_api.js`; `select` events for plants carry `peek: true` on a first tap (tickle only) and no `peek` on
 > a second tap (open the card); `event` payloads carry a `text` line; `ACT.inset(top, bottom, right, sheet)`
 > tells the camera what the interface covers and `ACT.deselect()` drops the selection; `Q.seedNeed()`,
-> `Q.nectarCap(species)` and `Q.species()[i].gold` exist; land area tops out near 70, not 400.
+> `Q.nectarCap(species)`, `Q.following()` and `Q.species()[i].gold` exist; `event` also announces a golden
+> pollen mote (`kind: 'mote'`); `ACT.reset()` keeps the settings; land area tops out near 100, not 400.
 
 Buzzville is a cozy idle garden game shipped as ONE self-contained `index.html` (no network, no
 libraries, no external fonts/images). It opens on the diorama from the reference video and grows from

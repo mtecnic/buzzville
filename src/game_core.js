@@ -89,6 +89,7 @@ function pack() {
   G.t = Date.now();
   const o = {};
   for (const k of ['v', 'honey', 'honeyTotal', 'xp', 'level', 'combs', 'queen', 'up', 'stats', 'ach', 'seen', 'set', 'day', 'nid', 't', 'rate', 'xpRate']) o[k] = G[k];
+  o.ev = [ev.mote, ev.rain, ev.wasp].map(Math.round);       // time left until the next mote, shower and wasp, so short visits get their weather too
   o.land = G.land.map((l) => [Math.round(l.x), Math.round(l.y), l.r, l.b]);
   o.plants = G.plants.map((p) => [SPIDS.indexOf(p.sp), Math.round(p.x), Math.round(p.y), r2(p.g), Math.round(p.h), p.v, p.gold ? 1 : 0, p.pol, r2(p.nectar), p.id]);
   o.bees = G.bees.map((b) => [b.id, b.name, b.role, b.lvl, Math.round(b.xp), b.trips, Math.round(b.honey), b.pol, Math.round(b.dist), b.born, b.quirk, b.fav, b.gold ? 1 : 0]);
@@ -101,6 +102,7 @@ function unpack(o) {
   for (const k of ['honey', 'honeyTotal', 'xp', 'rate', 'xpRate']) s[k] = n(o[k], 0, 0, 1e300);
   s.level = int(o.level, 1, 1, CFG.MAXLV); s.combs = int(o.combs, 0, 0, 1e6); s.queen = str(o.queen, s.queen, 40);
   s.day = n(o.day, s.day, 0, .9999); s.t = n(o.t, Date.now(), 0, 1e15);
+  if (Array.isArray(o.ev)) s.ev0 = [n(o.ev[0], 50, 5, 130), n(o.ev[1], 260, 5, 420), n(o.ev[2], 230, 5, 360)];
   for (const u of UPIDS) s.up[u] = int(o.up && o.up[u], 0, 0, CFG.UP[u].max);
   for (const k in o.stats || {}) if (Number.isFinite(o.stats[k])) s.stats[k] = Math.max(0, o.stats[k]);
   for (const k in o.ach || {}) if (o.ach[k]) s.ach[k] = n(o.ach[k], 1, 1, 1e15);
