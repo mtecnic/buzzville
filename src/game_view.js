@@ -157,8 +157,9 @@ function drawPlant(p) {
       if (p.hs > at + 3) { const side = (i + p.v) & 1 ? 1 : -1, q = p.g >= 1 ? 2 : Math.min(2, ((p.hs - at) / (p.h * .22)) | 0); put(leafSpr(p.sp, side, (p.v + i) % 3, q), sx + side * (w >> 1), sy - Math.round(at * Z)); }
     }
   }
-  put(headSpr(p), sx + sw, sy - hp);
-  if (sel === p) marker(sx + sw, sy - hp - Math.round((f.h[1] ? f.headR : -f.landY * 1.6) * Z) - 3);
+  const hd = headSpr(p);
+  put(hd, sx + sw, sy - hp);
+  if (sel === p) marker(sx + sw, sy - hp - hd.ay - 3);
 }
 function marker(x, y) {         // little bobbing chevron over the selected thing
   y += Math.round(Math.sin(simT * 6) * 1.5);

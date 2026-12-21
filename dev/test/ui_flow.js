@@ -13,6 +13,9 @@ const { chromium } = require('playwright');
   const title = () => ev(() => document.querySelector('#pTitle').textContent);
   const tapEl = async (sel) => { const r = await ev((s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }, sel); if (!r) return false; await pg.touchscreen.tap(r[0], r[1]); await pg.waitForTimeout(350); return true; };
 
+  // bees and butterflies win a tap when they are under the finger; while flowers are being tapped they are taken out of the hit test
+  const calm = (on) => ev((on) => { if (on) { window.__b = G.bees.splice(0); window.__c = critters.splice(0); } else { G.bees.push(...window.__b); critters.push(...window.__c); } }, on);
+  const plant = (sp, skip = 0) => ev(([sp, skip]) => { const q = G.plants.find(c => c.sp === sp && c.id !== skip && c.g >= 1); return { x: q.x, y: q.y, z: q.hs, id: q.id }; }, [sp, skip]);
   ok('title shows', await ev(() => !document.getElementById('title').hidden && document.getElementById('ui-root').classList.contains('pre')));
   await pg.touchscreen.tap(590, 700); await pg.waitForTimeout(900);
   ok('play dismisses title', await ev(() => document.getElementById('title').hidden && !document.getElementById('ui-root').classList.contains('pre')));
@@ -20,19 +23,21 @@ const { chromium } = require('playwright');
   await ev(() => { G.set.cycle = false; });
   await pg.waitForTimeout(1200);
   // flower: first tap tickles, no card; second tap opens the card
-  let p = await ev(() => { const q = G.plants[4]; return { x: q.x, y: q.y, z: q.hs, id: q.id }; });
+  await calm(true);
+  let p = await plant('sunflower');
   let [cx, cy] = await css(p.x, p.y, p.z);
   await pg.touchscreen.tap(cx, cy); await pg.waitForTimeout(300);
   ok('first tap tickles, no card', await ev(() => G.stats.tickles === 1) && !(await open()));
   await pg.touchscreen.tap(cx, cy); await pg.waitForTimeout(500);
   ok('second tap opens plant card', await open() && /Sunflower/.test(await title()), await title());
   // while the card is open, tapping another flower follows along
-  p = await ev(() => { const q = G.plants[5]; return { x: q.x, y: q.y, z: q.hs, id: q.id, sp: q.sp }; });
+  p = await plant('clover');
   await pg.waitForTimeout(600); [cx, cy] = await css(p.x, p.y, p.z + 3);
   await pg.touchscreen.tap(cx, cy); await pg.waitForTimeout(400);
   ok('card follows to another flower', await open() && /Clover/.test(await title()), await title());
   await pg.touchscreen.tap(60, 420); await pg.waitForTimeout(600);
   ok('tap empty closes card', !(await open()));
+  await calm(false);
   // hive → shop
   await pg.waitForTimeout(600);
   [cx, cy] = await css(-157, -44, 72); await pg.touchscreen.tap(cx, cy); await pg.waitForTimeout(500);
@@ -43,9 +48,11 @@ const { chromium } = require('playwright');
   ok('buy button works', await tapEl('[data-a="buy"][data-id="wings"]') && await ev(() => G.up.wings === 1));
   // flower tap while the shop is open: tickle, shop stays
   await pg.waitForTimeout(700);
-  p = await ev(() => { const q = G.plants[1]; return { x: q.x, y: q.y, z: q.hs }; }); [cx, cy] = await css(p.x, p.y, p.z);
+  await calm(true);
+  p = await plant('sunflower', p.id); [cx, cy] = await css(p.x, p.y, p.z);
   const inGarden = cx < 700;
   if (inGarden) { await pg.touchscreen.tap(cx, cy); await pg.waitForTimeout(300); }
+  await calm(false);
   ok('shop stays open while tickling', await open() && /Hive/.test(await title()), inGarden ? '' : '(flower under drawer, skipped tap)');
   // seeds: plant mode from the shop
   const seedBtn = await ev(() => { const b = document.querySelector('[data-a="plant"]'); return b ? b.dataset.id : null; });

@@ -312,9 +312,10 @@ function floatText(x, y, z, txt, c) { if (parts.length < 440) parts.push({ x, y,
 /* ── economy & progression ── */
 const xpNeed = (l) => Math.round(30 * Math.pow(l, 1.8) + .9 * Math.pow(l, 3.3));     // gentle early, long tail
 const levelTitle = (l) => DATA.levelTitles[clamp(l, 1, DATA.levelTitles.length) - 1];
-function earn(h) { G.honey += h; G.honeyTotal += h; G.stats.honeyTotal = G.honeyTotal; rateAcc += h; }
-function addXp(n) {
-  n *= xpMul(); xpAcc += n;
+/** bonus = a one-off prize: it is banked but kept out of the measured income, which prizes and time away are themselves sized by */
+function earn(h, bonus) { G.honey += h; G.honeyTotal += h; G.stats.honeyTotal = G.honeyTotal; if (!bonus) rateAcc += h; }
+function addXp(n, bonus) {
+  n *= xpMul(); if (!bonus) xpAcc += n;
   if (G.level >= CFG.MAXLV) return;
   G.xp += n;
   while (G.level < CFG.MAXLV && G.xp >= xpNeed(G.level)) { G.xp -= xpNeed(G.level); levelUp(); }
@@ -327,7 +328,7 @@ function levelUp() {
   for (const u of UPIDS) if (CFG.UP[u].lv === G.level) unlocks.push(`New upgrade: ${DATA.upgrades[u].name}`);
   if (CFG.FEATS[G.level]) unlocks.push(CFG.FEATS[G.level]);
   unlocks.push(`Room for ${plantCap()} flowers and ${beeCap()} bees`);
-  earn(honey);
+  earn(honey, true);
   const [x, y, z] = hivePt('roof');
   for (const c of ['#ffd75a', '#ff8fa3', '#8fd3ff', '#b6f08a', '#ffffff']) puff(x, y, z + 10, 9, c, 70, 1.6, 90);
   addCritter({ type: 'queen', x: CFG.HIVE[0], y: CFG.HIVE[1] + 3, z: hivePt('board')[2], t: 5, dir: 1 });
@@ -354,7 +355,7 @@ function checkAch() {       // at most one per second so the pops never pile up
     if (G.ach[a.id] || !((G.stats[a.stat] || 0) >= a.goal)) continue;
     G.ach[a.id] = Date.now();
     const [honey, xp] = achReward(a.tier);
-    earn(honey); addXp(xp / xpMul()); sfx('ach');
+    earn(honey, true); addXp(xp / xpMul(), true); sfx('ach');
     BUS.emit('ach', { id: a.id, name: a.name, desc: a.desc, icon: a.icon, tier: a.tier, honey, xp });
     return;
   }

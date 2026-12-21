@@ -76,7 +76,7 @@ const ACT = {
   compost(id) {
     const p = G.plants.find((q) => q.id === id);
     if (!p) return false;
-    puff(p.x, p.y, 6, 8, '#7d5433', 30, .6, 80); earn(seedCost(p.sp) * .25); removePlant(p); G.stats.composted++;
+    puff(p.x, p.y, 6, 8, '#7d5433', 30, .6, 80); earn(seedCost(p.sp) * .25, true); removePlant(p); G.stats.composted++;
     return true;
   },
   setting(k, v) {
@@ -127,19 +127,26 @@ function tapAt(bx, by) {
     if (d < bd) { bd = d; best = c; }
   }
   if (best) return tapCritter(best);
-  bd = hr * hr;
-  for (const b of G.bees) if (b.st !== 'rest') { const d = (X(b.x) - bx) ** 2 + (Y(b.y, b.z) - by) ** 2; if (d < bd) { bd = d; best = b; } }
-  if (best) { sel = best; best.boop = .4; sfx('tap'); return BUS.emit('select', { type: 'bee', id: best.id }); }
+  let bee = null; bd = hr * hr;
+  for (const b of G.bees) if (b.st !== 'rest') { const d = (X(b.x) - bx) ** 2 + (Y(b.y, b.z) - by) ** 2; if (d < bd) { bd = d; bee = b; } }
+  const meet = () => { sel = bee; bee.boop = .4; sfx('tap'); BUS.emit('select', { type: 'bee', id: bee.id }); };
+  if (bee && bd < hr * hr * .36) return meet();     // squarely on a bee. A near miss only counts once nothing bigger is under the finger
   if (mode.plant) return plantAt(wx, wy);
   for (const p of G.plants) {       // front-most plant whose bloom or stem is under the finger
-    const f = ART.flora[p.sp], tall = f.h[1] > 0, sx = X(p.x), cy = Y(p.y, tall ? p.hs : -f.landY * p.g);
-    const r = Math.max(hr * .9, f.headR * Z * (tall ? .3 + .14 * p.bq : p.g));
-    const hit = (sx - bx) ** 2 + (cy - by) ** 2 <= r * r || (tall && Math.abs(sx - bx) <= Math.max(hr * .5, f.stemW * Z) && by >= cy && by <= Y(p.y, 0));
+    const f = ART.flora[p.sp], sx = X(p.x), gy = Y(p.y, 0), ty = Y(p.y, p.hs);
+    if (Math.abs(sx - bx) > (f.headR + 30) * Z + hr || by > gy + hr + 10 * Z || by < ty - (f.headR + 120) * Z - hr) continue;      // nowhere near
+    let hit = (sx - bx) ** 2 + (gy - 3 * Z - by) ** 2 <= hr * hr;        // the foot: all there is of a sprout
+    if (!hit && !(f.h[1] && p.g < .1)) {                                 // else the drawn bloom (an oval the size of its sprite) or the stem
+      const s = headSpr(p), rx = Math.max(hr * .9, s.w / 2), ry = Math.max(hr * .9, s.h / 2);
+      hit = ((bx - (sx - s.ax + s.w / 2)) / rx) ** 2 + ((by - (ty - s.ay + s.h / 2)) / ry) ** 2 <= 1
+        || (f.stemW > 0 && Math.abs(sx - bx) <= Math.max(hr * .5, f.stemW * Z) && by >= ty && by <= gy);
+    }
     if (hit && (!best || p.y > best.y)) best = p;
   }
   if (best) return tapPlant(best);
   const i = ART.hiveInfo(G.up.super), hx = X(CFG.HIVE[0]), hy = Y(CFG.HIVE[1], 0);
   if (Math.abs(bx - hx) <= i.w * Z / 2 + 2 && by <= hy + 2 && by >= hy - i.h * Z) { sel = null; sfx('tap'); return BUS.emit('select', { type: 'hive' }); }
+  if (bee) return meet();
   if (pondAt(wx, wy) >= .3) return tapPond(wx, wy);
   sel = null; BUS.emit('select', null);
 }
@@ -177,7 +184,7 @@ function tapCritter(c) {
 }
 function wish(s) {
   stars.splice(stars.indexOf(s), 1); G.stats.stars++;
-  earn(20 + G.rate * 30); addXp(15); sfx('star'); toast('You wished on a shooting star', '🌠', 'good');
+  earn(20 + G.rate * 30, true); addXp(15, true); sfx('star'); toast('You wished on a shooting star', '🌠', 'good');
 }
 function tapPond(x, y) {
   G.stats.pondTaps++; sfx('splash'); puff(x, y, 2, 8, '#d8ecf5', 34, .6, 110);
@@ -202,7 +209,7 @@ function away(secs) {
     if (p.g < 1) { p.g = Math.min(1, p.g + eff / SP[p.sp].grow); grown(p); if (p.g >= 1) matured(p, true); }
     p.nectar = p.g >= 1 ? SP[p.sp].cap : 0;
   }
-  earn(honey); addXp(xp / xpMul()); G.stats.offlineMins += eff / 60;
+  earn(honey, true); addXp(xp / xpMul(), true); G.stats.offlineMins += eff / 60;
   return { secs, honey, xp };
 }
 

@@ -30,8 +30,9 @@ const { chromium } = require('playwright');
   ok('tap pond → splash', await ev(() => G.stats.pondTaps === 1));
   // 5 tap a flying bee
   await ev(() => ENGINE.simulate(6));
-  const b = await ev(() => { const q = G.bees.find(k => k.st === 'fly' || k.st === 'sip' || k.st === 'home'); updateCam(0); return q && { x: q.x, y: q.y, z: q.z, id: q.id }; });
+  const b = await ev(() => { let q; for (let i = 0; i < 200 && !(q = G.bees.find(k => k.st === 'sip')); i++) ENGINE.simulate(.1); window.__v = CFG.BEE.speed; CFG.BEE.speed = 0; updateCam(0); return q && { x: q.x, y: q.y, z: q.z, id: q.id }; });      // hold the bees still for the tap
   if (b) { [cx, cy] = await css(b.x, b.y, b.z); await ev(() => { window.__u = update; }); await pg.touchscreen.tap(cx, cy); await pg.waitForTimeout(80); }
+  await ev(() => { CFG.BEE.speed = window.__v; });
   ok('tap bee → select bee', sel.some(s => s && s.type === 'bee'), JSON.stringify(sel.slice(-1)));
   // 6 tap empty sky → deselect
   await pg.touchscreen.tap(40, 200); await pg.waitForTimeout(80);
@@ -76,6 +77,11 @@ const { chromium } = require('playwright');
   ok('localStorage save + reload', await (async () => { await ev(() => { G.honey = 4321; save(); }); await pg.reload(); await pg.waitForTimeout(500); return ev(() => Math.round(G.honey) >= 4321 && G.stats.sessions === 2); })());
   // 12 offline credit
   ok('offline earnings', await ev(() => { G.rate = 2; G.xpRate = 1; const h = G.honey; const r = away(3600); return r && Math.abs(r.honey - 2 * 3600 * .6) < 1 && G.honey > h + 4000 && G.stats.offlineMins >= 60; }));
+  ok('prizes stay out of the income rate', await ev(() => {      // else time away, trophies and wishes compound each other
+    ENGINE.simulate(30); const r0 = G.rate, x0 = G.xpRate;
+    for (let i = 0; i < 5; i++) { away(7200); earn(1e9, true); addXp(50, true); ENGINE.simulate(6); }
+    return G.rate < r0 * 3 + 5 && G.xpRate < x0 * 3 + 5;
+  }));
   // 13 prestige
   ok('prestige', await ev(() => { G.level = 20; const top = [...G.bees].sort((a, b) => b.honey - a.honey)[0].name; const okp = ACT.prestige(); return okp && G.combs >= 1 && G.level === 1 && G.plants.length === 10 && G.bees.length === 6 && G.bees.some(b => b.name === top) && G.stats.prestiges === 1; }));
   // 14 long soak: 2 simulated hours, nothing blows up, invariants hold
@@ -87,7 +93,7 @@ const { chromium } = require('playwright');
     const nan = [G.honey, G.xp, G.rate, cam.x, cam.y].some(v => !isFinite(v));
     return { plants: G.plants.length, cap: Q.plantCap(), bees: G.bees.length, bad, nan, lv: G.level, parts: parts.length, crit: critters.length, land: G.land.length, ents: ents.length, expect: G.plants.length + G.bees.length + decor.length + critters.length + 1 };
   });
-  ok('2 h soak: invariants', !soak.nan && soak.bad === 0 && soak.plants <= soak.cap + 15 && soak.ents === soak.expect, JSON.stringify(soak));
+  ok('2 h soak: invariants', !soak.nan && soak.bad === 0 && soak.plants <= soak.cap && soak.ents === soak.expect, JSON.stringify(soak));
   await pg.waitForTimeout(400);
   ok('no page errors', errs.length === 0, errs.join(' | '));
   console.log(out.join('\n')); console.log(fails ? `\n${fails} FAILED` : '\nALL PASS');
