@@ -8,6 +8,8 @@
 
 **One HTML file. No install, no network, no libraries. Every pixel drawn by code.**
 
+### [▶️ Play it now: mtecnic.github.io/buzzville](https://mtecnic.github.io/buzzville/)
+
 [Play it](#%EF%B8%8F-play) · [How it plays](#-how-it-plays) · [Under the hood](#-under-the-hood) · [Build it](#%EF%B8%8F-build-and-hack)
 
 </div>
@@ -34,8 +36,9 @@ art here were written fresh; only the idea and the opening scene come from his v
 
 ## ▶️ Play
 
-Open **[`index.html`](index.html)** in any modern browser, on desktop or iPad. That's it: a single
-self-contained file with no network access. Progress saves in your browser.
+**[Play in your browser](https://mtecnic.github.io/buzzville/)**, on desktop or iPad. Or download
+**[`index.html`](index.html)** and open it from disk: it is a single self-contained file with no network
+access. Progress saves in your browser.
 
 ## 🍯 How it plays
 
