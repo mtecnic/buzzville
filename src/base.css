@@ -1,0 +1,5 @@
+/* Buzzville · page shell (engine-owned). The canvas fills the window; #ui floats above it. */
+html, body { margin: 0; height: 100%; overflow: hidden; background: #fffdf6; overscroll-behavior: none; }
+body { position: fixed; inset: 0; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; transition: background-color 3s linear; }
+#c { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; touch-action: none; image-rendering: crisp-edges; image-rendering: pixelated; cursor: grab; }
+#ui { position: absolute; inset: 0; pointer-events: none; z-index: 1; }

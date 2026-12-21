@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Buzzville soundboard</title>
+<style>
+  body { margin: 16px; font: 14px/1.4 system-ui, sans-serif; background: #fffdf6; color: #3b2a14 }
+  button { font: inherit; margin: 3px; padding: 8px 12px; border: 2px solid #3b2a14; border-radius: 8px; background: #ffe9a8; cursor: pointer }
+  button:active { background: #f2b21c }
+  label { display: inline-block; margin: 6px 14px 6px 0 }
+  input[type=range] { vertical-align: middle; width: 140px }
+</style>
+<p>Audition page for <code>src/audio.js</code>. The first click unlocks audio. Use headphones once, then iPad speakers.</p>
+<p>
+  <label>sfx <input id="vs" type="range" min="0" max="1" step=".01" value="1"></label>
+  <label>music <input id="vm" type="range" min="0" max="1" step=".01" value="1"></label>
+  <label>mood: night <input id="mood" type="range" min="0" max="1" step=".01" value="1"> day</label>
+  <label>pan <input id="pan" type="range" min="-1" max="1" step=".1" value="0"></label>
+  <label><input id="rain" type="checkbox"> rain</label>
+  <label><input id="pause" type="checkbox"> pause</label>
+</p>
+<div id="board"></div>
+<p>
+  <button id="stream">deposit stream (step++ at 8/s)</button>
+  <button id="busy">busy garden (10 s of sips, deposits, blooms)</button>
+</p>
+<script src="../src/audio.js"></script>
+<script>
+  const NAMES = 'sip deposit sprout bloom seed land tickle water tap open close buy deny hatch pep levelup ach rush wasp shoo rob splash frog butterfly rainbow gold star night day prestige rename'.split(' ');
+  const $ = (id) => document.getElementById(id);
+  const play = (n, o = {}) => AU.sfx(n, { pan: +$('pan').value, ...o });
+  addEventListener('pointerdown', () => AU.unlock());
+  for (const n of NAMES) {
+    const b = document.createElement('button');
+    b.textContent = n; b.onclick = () => play(n);
+    $('board').appendChild(b);
+  }
+  const vol = () => AU.vol(+$('vs').value, +$('vm').value);
+  $('vs').oninput = $('vm').oninput = vol;
+  $('mood').oninput = () => AU.mood(+$('mood').value);
+  $('rain').onchange = () => AU.rain($('rain').checked);
+  $('pause').onchange = () => AU.pause($('pause').checked);
+  $('stream').onclick = () => { for (let i = 0; i < 40; i++) setTimeout(() => play('deposit', { step: i }), i * 130); };
+  $('busy').onclick = () => {
+    for (let t = 0; t < 10000; t += 60) setTimeout(() => {
+      const r = Math.random(), pan = Math.random() * 2 - 1;
+      if (r < .45) AU.sfx('sip', { pan }); else if (r < .8) AU.sfx('deposit', { pan: -.6 }); else if (r < .86) AU.sfx('bloom', { pan });
+      else if (r < .9) AU.sfx('seed', { pan }); else if (r < .93) AU.sfx('sprout', { pan });
+    }, t);
+  };
+</script>

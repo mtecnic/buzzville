@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Buzzville sprite sheet</title>
+<style>
+  body { margin: 8px; font: 11px/1.2 system-ui, sans-serif; background: #fff; color: #333 }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end }
+  .cell { border: 1px solid #ddd; padding: 3px; text-align: center }
+  .cell div { display: flex; gap: 3px; align-items: flex-end; justify-content: center }
+  canvas { image-rendering: pixelated; display: block }
+  #err { color: #c00; white-space: pre-wrap; font: 12px monospace }
+</style>
+<div id="err"></div>
+<div id="out" class="row"></div>
+<script src="../src/px.js"></script>
+<script>
+  // ?mod=art_flora_a  load one module · ?only=sunflower  filter labels · ?scale=4  enlargement · ?z=1,2  zoom list
+  const qs = new URLSearchParams(location.search);
+  const mods = qs.get('mod') ? qs.get('mod').split(',') : ['art_flora_a', 'art_flora_b', 'art_fauna'];
+  const only = qs.get('only'), S = +(qs.get('scale') || 4), ZS = (qs.get('z') || '0.45,1,2').split(',').map(Number);
+  const BG = ['#ffffff', PAL.soil, PAL.grass];
+  window.onerror = (m, s, l) => { err.textContent += `${m} (${(s || '').split('/').pop()}:${l})\n`; };
+  let left = mods.length;
+  for (const m of mods) {
+    const s = document.createElement('script');
+    s.src = `../src/${m}.js`; s.onload = s.onerror = () => { if (!--left) draw(); };
+    document.body.appendChild(s);
+  }
+  function draw() {
+    for (const [label, gen] of ART.sheet) {
+      if (only && !label.includes(only)) continue;
+      const cell = document.createElement('div'); cell.className = 'cell';
+      const strip = document.createElement('div');
+      for (const Z of ZS) {
+        let sp; try { sp = gen(Z); } catch (e) { err.textContent += `${label} @Z${Z}: ${e.message}\n`; continue; }
+        if (!sp || !sp.c) { err.textContent += `${label} @Z${Z}: no sprite\n`; continue; }
+        const c = document.createElement('canvas'), pad = 2;
+        c.width = (sp.w + pad * 2) * BG.length; c.height = sp.h + pad * 2;
+        c.style.width = c.width * S + 'px'; c.style.height = c.height * S + 'px';
+        const g = c.getContext('2d');
+        BG.forEach((bg, i) => {
+          g.fillStyle = bg; g.fillRect(i * (sp.w + pad * 2), 0, sp.w + pad * 2, c.height);
+          g.drawImage(sp.c, i * (sp.w + pad * 2) + pad, pad);
+          g.fillStyle = '#f0f'; g.fillRect(i * (sp.w + pad * 2) + pad + sp.ax, pad + sp.ay, 1, 1);   // anchor marker (magenta)
+        });
+        strip.appendChild(c);
+      }
+      cell.appendChild(strip); cell.append(label);
+      out.appendChild(cell);
+    }
+    document.title = 'ready';
+  }
+</script>
