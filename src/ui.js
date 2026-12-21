@@ -524,7 +524,8 @@ const UI = (() => {
       r.set = h('div', slider('sfx', 'Sound'), slider('music', 'Music'), toggle('cycle', 'Day & night'),
         h('div.opt', h('span', 'Pixel size'), r.px = h('div.seg', ['Auto', 'Chunky', 'Fine'].map((label, i) => h('button', { 'data-a': 'px', 'data-id': i }, label)))),
         toggle('motion', 'Reduce motion'), toggle('hints', 'Hints'),
-        h('p.credits', 'Buzzville · every pixel drawn by code, every bee named by hand.')),
+        h('p.credits', 'Buzzville · every pixel drawn by code, every bee named by hand.'),
+        h('claude-share')),       // the host page's own Share button, where it offers one; draws nothing elsewhere
       r.stats = h('dl.statlist'),
       r.save = h('div.save',
         h('h3', 'Export'), r.out = h('textarea.code', { readonly: true, 'aria-label': 'Save code' }),

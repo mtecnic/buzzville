@@ -320,6 +320,7 @@ b.big { display: block; font-size: 16px; font-weight: 900; line-height: 1.2; }
 }
 .save > .row { margin-top: 8px; }
 .credits { margin-top: 16px; text-align: center; font-size: 12px; color: var(--ink2); }
+claude-share { display: block; width: fit-content; margin: 12px auto 0; --claude-color: var(--ink); --claude-background: var(--paper2); --claude-radius: 12px; --claude-height: 44px; }
 
 /* ── title / welcome-back ── */
 #title {
