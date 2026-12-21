@@ -1,0 +1,63 @@
+<!-- Buzzville · interface markup (fragment inside #ui). ui.js fills the panel views lazily and draws every .ic icon. -->
+<div id="ui-root" class="pre">
+  <div id="topbar">
+    <div id="hud">
+      <div class="lv">
+        <div class="hex i-hex"><b id="hLevel"></b></div>
+        <div class="lvb">
+          <b id="hTitle"></b>
+          <span class="bar"><i id="hXp"></i></span>
+          <small id="hNext"></small>
+        </div>
+      </div>
+      <div class="pill" id="hHoneyPill"><i class="ic i-honey"></i><b id="hHoney"></b><small id="hRate"></small></div>
+      <div class="pill"><i class="ic i-bee"></i><b id="hBees"></b><small id="hBeeCap"></small></div>
+      <div class="pill"><i class="ic i-flower"></i><b id="hPlants"></b><small id="hPlantCap"></small></div>
+      <div class="pill royal" id="hCombPill" hidden><i class="ic i-comb"></i><b id="hCombs"></b></div>
+      <span class="buff rush" id="bRush" hidden><i class="ic i-star"></i><b></b></span>
+      <span class="buff rain" id="bRain" hidden><i class="ic i-rain"></i><b></b></span>
+      <span class="buff wasp" id="bWasp" hidden><i class="ic i-wasp"></i><b></b></span>
+      <button id="fit" class="round" data-a="fit" aria-label="Recentre the garden" title="Recentre (F)"><i class="ic i-fit"></i></button>
+    </div>
+    <div id="lvlup" data-a="unlevel" hidden></div>
+    <div id="feed" aria-live="polite">
+      <div id="planting" class="banner" hidden>
+        <span id="mArt"></span>
+        <div class="grow"><b id="mName"></b><small>Tap open ground · <i class="ic s i-honeyS"></i> <b id="mCost"></b> each</small></div>
+        <button class="btn sm" data-a="unplant">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <section id="panel" aria-hidden="true">
+    <header>
+      <i class="ic l" id="pIcon"></i>
+      <div class="grow"><h2 id="pTitle"></h2><small id="pSub"></small></div>
+      <button class="round" id="pBack" data-a="tab" data-id="bees" aria-label="All bees" hidden><i class="ic i-back"></i></button>
+      <button class="round" data-a="close" aria-label="Close" title="Close (Esc)"><i class="ic i-close"></i></button>
+    </header>
+    <div id="pBody"></div>
+  </section>
+
+  <nav id="dock">
+    <button data-a="tab" data-id="hive" title="Hive (H)"><i class="ic i-hive"></i><span>Hive</span><em id="dHive" hidden>!</em></button>
+    <button data-a="tab" data-id="bees" title="Bees (B)"><i class="ic i-bee"></i><span>Bees</span></button>
+    <button data-a="tab" data-id="almanac" title="Almanac (A)"><i class="ic i-book"></i><span>Almanac</span></button>
+    <button data-a="tab" data-id="ach" title="Trophies (T)"><i class="ic i-trophy"></i><span>Trophies</span><em id="dAch" hidden></em></button>
+    <button data-a="tab" data-id="menu" title="Menu (M)"><i class="ic i-gear"></i><span>Menu</span></button>
+  </nav>
+
+  <div id="title" data-a="start" hidden>
+    <div class="tcard">
+      <div class="logo" role="img" aria-label="Buzzville"><span>B</span><span>u</span><span class="z">z</span><span class="z">z</span><span>v</span><span>i</span><span>l</span><span>l</span><span>e</span><i class="ic i-bee"></i></div>
+      <p class="pitch" id="tPitch"></p>
+      <div class="away" id="tAway" hidden>
+        <small id="tAwayFor"></small>
+        <span><i class="ic i-honey"></i><b id="tAwayHoney"></b></span>
+        <span><i class="ic i-xp"></i><b id="tAwayXp"></b></span>
+      </div>
+      <button class="btn big" id="tPlay"></button>
+      <small class="tip" id="tTip"></small>
+    </div>
+  </div>
+</div>

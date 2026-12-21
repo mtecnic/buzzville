@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Buzzville content preview</title>
+<style>
+  body { margin: 12px; font: 14px/1.35 ui-rounded, "SF Pro Rounded", "Nunito", system-ui, sans-serif; background: #f3ead2; color: #3a2a14 }
+  h2 { font-size: 15px; margin: 18px 0 6px }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px }
+  .card { background: #fffdf6; border: 2px solid #3a2a14; border-radius: 10px; padding: 8px 10px; overflow: hidden }
+  .card b { display: block } .card i { color: #8a6a3a } small { color: #8a6a3a }
+  .toast { display: inline-block; max-width: 340px; margin: 3px; padding: 6px 10px; border-radius: 999px; background: #3a2a14; color: #fffdf6 }
+  table { border-collapse: collapse; width: 100%; background: #fffdf6 } td { border-bottom: 1px solid #e3d6b4; padding: 4px 6px; vertical-align: top }
+  td.i { font-size: 22px; width: 30px } .t5 { color: #b5651d; font-weight: 700 } .hid { background: #f1e6ff }
+  .chips span { display: inline-block; margin: 2px; padding: 2px 8px; border: 1px solid #c9b88a; border-radius: 999px; background: #fffdf6 }
+  ol { columns: 3 220px; margin: 0; padding-left: 26px }
+</style>
+<body>
+<script src="../src/data.js"></script>
+<script>
+  // Dev-only preview of every string in DATA, laid out roughly as the UI will show it (card widths, toast pills, trophy rows).
+  const el = (tag, html, cls) => { const e = document.createElement(tag); e.innerHTML = html; if (cls) e.className = cls; return document.body.appendChild(e); };
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const rng = (() => { let a = 7; return () => (a = (a * 16807) % 2147483647) / 2147483647; })();
+  const pick = (a) => a[(rng() * a.length) | 0];
+  const queen = 'Marigold the Bold', species = Object.values(DATA.species).map((s) => s.name);
+  const fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v[k] !== undefined ? v[k] : m));
+  const roles = Object.keys(DATA.roles);
+
+  el('h2', `Bee cards (random draws; queen = ${queen})`);
+  el('div', Array.from({ length: 18 }, (_, i) => { const r = roles[i % 4], lvl = 1 + (i * 3) % 10;
+    return `<div class="card"><b>${esc(pick(DATA.beeNames))}</b><small>${DATA.roles[r].name} · ${DATA.beeRanks[lvl - 1]} (Lv ${lvl})</small><br>
+      <i>${esc(pick(DATA.quirks))}</i><br>“${esc(fill(pick(DATA.thoughts), { fav: pick(species), queen }))}”</div>`; }).join(''), 'grid');
+  el('h2', `All bee names (${DATA.beeNames.length}) and queens (${DATA.queenNames.length})`);
+  el('div', DATA.beeNames.map((n) => `<span>${esc(n)}</span>`).join(''), 'chips');
+  el('div', DATA.queenNames.map((n) => `<span>Queen ${esc(n)}</span>`).join(''), 'chips');
+  el('h2', 'Roles, species, upgrades');
+  el('div', [...roles.map((r) => DATA.roles[r]), ...Object.values(DATA.species), ...Object.values(DATA.upgrades)]
+    .map((x) => `<div class="card"><b>${esc(x.name)}</b>${esc(x.blurb)}</div>`).join(''), 'grid');
+  el('h2', 'Player ranks 1..40');
+  el('ol', DATA.levelTitles.map((t) => `<li>${esc(t)}</li>`).join(''));
+  el('h2', 'Toasts (longest fill-ins)');
+  for (const [k, a] of Object.entries(DATA.toasts))
+    el('div', `<small>${k}</small> ` + a.map((s) => `<span class="toast">${esc(fill(s, { name: k === 'night' || k === 'day' ? queen : 'Greg from Hive 2', n: '123.4k' }))}</span>`).join(''));
+  el('h2', `Achievements (${DATA.achievements.length})`);
+  el('table', DATA.achievements.map((a) => `<tr class="${a.hidden ? 'hid' : ''}"><td class="i">${a.icon}</td><td><b>${esc(a.name)}</b>${a.hidden ? ' <small>(hidden)</small>' : ''}<br>${esc(a.desc)}</td>
+    <td class="t${a.tier}">tier ${a.tier}</td><td><small>${a.stat} ≥ ${a.goal.toLocaleString('en-US')}</small></td></tr>`).join(''));
+  el('h2', `Quirks (${DATA.quirks.length}), thoughts (${DATA.thoughts.length}), tips (${DATA.tips.length})`);
+  el('ol', DATA.quirks.map((t) => `<li>${esc(t)}</li>`).join(''));
+  el('ol', DATA.thoughts.map((t) => `<li>${esc(t)}</li>`).join(''));
+  el('ol', DATA.tips.map((t) => `<li>${esc(t)}</li>`).join(''));
+</script>

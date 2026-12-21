@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>flora A · context check</title>
+<style>
+  body { margin: 8px; background: #fff; font: 11px system-ui, sans-serif }
+  canvas { image-rendering: pixelated; display: block; margin-bottom: 8px; border: 1px solid #ddd }
+</style>
+<!-- Not shipped. The opening scene's five sunflowers (video positions) with engine-style stems and my leaves, plus one of
+     every other species, to judge whole plants against full_a.jpg.  ?z=1,0.5  zoom list · ?s=2  on-screen enlargement -->
+<body>
+<script src="../src/px.js"></script>
+<script src="../src/art_flora_a.js"></script>
+<script>
+  const qs = new URLSearchParams(location.search), ZS = (qs.get('z') || '1,0.5').split(',').map(Number), S = +(qs.get('s') || 2);
+  const W = 768, H = 432;
+  // [species, base x, base y, stem height, variant, bloom]
+  const PLANTS = [
+    ['sunflower', 382, 250, 157, 1, 1], ['sunflower', 334, 262, 134, 0, 1], ['sunflower', 443, 268, 140, 2, 1],
+    ['sunflower', 485, 290, 127, 0, 1], ['sunflower', 405, 303, 107, 0, 1],
+    ['clover', 249, 285, 12, 0, 1], ['clover', 308, 333, 10, 1, 1], ['clover', 350, 335, 13, 2, 1], ['clover', 421, 368, 11, 0, 1], ['clover', 537, 308, 10, 1, 1],
+    ['daisy', 150, 400, 40, 0, 1], ['daisy', 172, 404, 32, 1, .6], ['poppy', 215, 402, 52, 0, 1], ['poppy', 240, 406, 42, 2, .4],
+    ['coneflower', 560, 402, 70, 0, 1], ['coneflower', 592, 406, 58, 1, .6], ['dahlia', 650, 402, 80, 0, 1], ['dahlia', 700, 406, 64, 2, .8],
+    ['sunflower', 60, 400, 30, 0, 0], ['sunflower', 90, 404, 55, 0, .2], ['sunflower', 60, 300, 80, 0, .4], ['sunflower', 110, 250, 100, 1, .6],
+  ];
+  const TUFTS = [[238, 345], [258, 358], [300, 228], [318, 222], [540, 300], [548, 286], [500, 360], [520, 348], [470, 372], [335, 372], [560, 330], [392, 376]];
+  function put(g, s, x, y) { g.drawImage(s.c, Math.round(x) - s.ax, Math.round(y) - s.ay); }
+  // mirrors drawPlant() in src/game_view.js: 3-tone stem column, leaves pinned to the stem's edge at fixed heights, head on top
+  const LEAF_AT = [.2, .38, .56, .72];
+  function plant(g, Z, [id, x, y, h, v, b]) {
+    const f = ART.flora[id], sx = Math.round(x * Z), sy = Math.round(y * Z), hp = Math.round(h * Z);
+    const w = Math.max(1, Math.round(f.stemW * Z)), x0 = sx - (w >> 1), l = w >= 3 ? Math.max(1, Math.round(w * .3)) : 0;
+    g.fillStyle = f.stem[1]; g.fillRect(x0, sy - hp, w, hp);
+    if (l) { g.fillStyle = f.stem[0]; g.fillRect(x0, sy - hp, l, hp); g.fillStyle = f.stem[2]; g.fillRect(x0 + w - l, sy - hp, l, hp); }
+    for (let i = 0; i < f.leaves; i++) {
+      const side = (i + v) & 1 ? 1 : -1;
+      put(g, f.leaf(Z, side, (v + i) % 3), sx + side * (w >> 1), sy - Math.round(h * LEAF_AT[i] * Z));
+    }
+    put(g, f.head(Z, b, v, true, false), sx, sy - hp);
+  }
+  for (const Z of ZS) {
+    const c = document.createElement('canvas'), g = c.getContext('2d');
+    c.width = W * Z; c.height = H * Z; c.style.width = W * S + 'px';
+    g.fillStyle = PAL.grass; g.beginPath(); g.ellipse(385 * Z, 290 * Z, 200 * Z, 92 * Z, 0, 0, 7); g.fill();
+    g.fillStyle = PAL.soil; g.beginPath(); g.ellipse(390 * Z, 285 * Z, 150 * Z, 62 * Z, 0, 0, 7); g.fill();
+    g.fillStyle = PAL.grass; g.fillRect(0, 380 * Z, c.width, 60 * Z); g.fillStyle = PAL.soil; g.fillRect(0, 380 * Z, c.width / 2, 60 * Z);
+    TUFTS.forEach(([x, y], i) => put(g, ART.tuft(Z, i % 4), x * Z, y * Z));
+    [0, 1, 2].forEach(f => put(g, ART.sprout(Z, f), (280 + f * 22) * Z, 300 * Z));
+    [0, 1].forEach(v => put(g, ART.seed(Z, v), (450 + v * 30) * Z, 60 * Z));
+    [...PLANTS].sort((p, q) => p[2] - q[2]).forEach(p => plant(g, Z, p));
+    document.body.appendChild(c);
+  }
+  document.title = 'ready';
+</script>

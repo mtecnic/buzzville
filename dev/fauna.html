@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Buzzville fauna scratch preview</title>
+<style>
+  body { margin: 6px; font: 10px/1.1 system-ui, sans-serif; background: #fff; color: #333 }
+  #out { display: flex; flex-wrap: wrap; gap: 4px; align-items: flex-end }
+  .cell { text-align: center }
+  canvas { image-rendering: pixelated; display: block }
+</style>
+<div id="out"></div>
+<script src="../src/px.js"></script>
+<script src="../src/art_fauna.js"></script>
+<script>
+  // scratch harness for art_fauna: show([[label, sprite], …], scale, bg, pad, anchor) lays sprites out in one compact wrap
+  function show(list, S = 4, bg = '#95653e', pad = 2, anchor = false) {
+    out.innerHTML = '';
+    for (const [label, sp] of list) {
+      const cell = document.createElement('div'); cell.className = 'cell';
+      const c = document.createElement('canvas');
+      c.width = sp.w + pad * 2; c.height = sp.h + pad * 2;
+      c.style.width = c.width * S + 'px'; c.style.height = c.height * S + 'px';
+      const g = c.getContext('2d');
+      g.fillStyle = bg; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(sp.c, pad, pad);
+      if (anchor) { g.fillStyle = '#f0f'; g.fillRect(pad + sp.ax, pad + sp.ay, 1, 1); }
+      cell.appendChild(c); if (label) cell.append(label);
+      out.appendChild(cell);
+    }
+  }
+  document.title = 'ready';
+</script>

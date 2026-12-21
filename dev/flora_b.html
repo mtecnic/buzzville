@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>flora B · assembled plants</title>
+<style>
+  body { margin: 6px; background: #fff; font: 11px system-ui, sans-serif; color: #333 }
+  canvas { image-rendering: pixelated; display: block; margin-bottom: 6px }
+  #err { color: #c00; white-space: pre-wrap; font: 12px monospace }
+</style>
+<div id="err"></div>
+<div id="out"></div>
+<script src="../src/px.js"></script>
+<script src="../src/art_flora_a.js"></script>
+<script src="../src/art_flora_b.js"></script>
+<script>
+  // Scratch preview: whole plants assembled exactly as game_view.js drawPlant does (stem column, leaf slots, head), plus a shadow.
+  // ?z=1  zoom · ?scale=3  enlargement · ?only=rose,tulip  species · ?bg=soil|grass|white|mix · ?sway=2  head offset in px
+  // ?field=1  scatter scene (&all=1 mixes in flora A) · ?family=1  one full-grown plant of every species in a row (both flora sets)
+  window.onerror = (m, s, l) => { err.textContent += `${m} (${(s || '').split('/').pop()}:${l})\n`; };
+  const qs = new URLSearchParams(location.search), Z = +(qs.get('z') || 1), S = +(qs.get('scale') || 3), bg = qs.get('bg') || 'mix', sway = +(qs.get('sway') || 0);
+  const B = ['lavender', 'tulip', 'bluebell', 'foxglove', 'rose', 'moonflower', 'honeybloom'];
+  const ALL = ['sunflower', 'clover', 'daisy', 'poppy', 'lavender', 'tulip', 'coneflower', 'bluebell', 'foxglove', 'dahlia', 'rose', 'moonflower', 'honeybloom'].filter((id) => ART.flora[id]);
+  const ids = qs.get('only') ? qs.get('only').split(',') : qs.get('all') ? ALL : B;
+  const put = (g, sp, x, y) => g.drawImage(sp.c, x - sp.ax, y - sp.ay);
+  const LEAF_AT = [.2, .38, .56, .72];
+
+  /* gr = growth 0..1 (the engine's p.g), t = where in the height range this plant sits */
+  function plant(g, id, sx, sy, gr, v, n, gold, t = .5) {
+    const f = ART.flora[id], h = f.h[0] + (f.h[1] - f.h[0]) * t, hs = h * Math.min(1, gr / .7), hp = Math.round(hs * Z);
+    const bq = Math.round((f.h[1] ? Math.max(0, Math.min(1, (gr - .45) / .55)) : gr) * 5);
+    g.fillStyle = 'rgba(26,28,8,.28)';
+    const R = f.h[1] ? f.headR * (.25 + .11 * bq) : f.headR * .85 * gr;
+    g.beginPath(); g.ellipse(sx + (f.h[1] ? hs * .4 : f.headR * .3 * gr) * Z, sy - (f.h[1] ? hs * .1 : 0) * Z, Math.max(1, R * Z), Math.max(1, R * (f.h[1] ? .5 : .47) * Z), 0, 0, 7); g.fill();
+    if (f.stemW) {
+      const w = Math.max(1, Math.round(f.stemW * Z * (.5 + .5 * Math.min(1, gr / .7)))), x0 = sx - (w >> 1), l = w >= 3 ? Math.max(1, Math.round(w * .3)) : 0;
+      g.fillStyle = f.stem[1]; g.fillRect(x0, sy - hp, w, hp);
+      if (l) { g.fillStyle = f.stem[0]; g.fillRect(x0, sy - hp, l, hp); g.fillStyle = f.stem[2]; g.fillRect(x0 + w - l, sy - hp, l, hp); }
+      for (let i = 0; i < f.leaves; i++) {
+        const at = h * LEAF_AT[i];
+        if (hs > at + 3) { const side = (i + v) & 1 ? 1 : -1; put(g, f.leaf(Z, side, (v + i) % 3), sx + side * (w >> 1), sy - Math.round(at * Z)); }
+      }
+    }
+    put(g, f.head(Z, bq / 5, v, n, gold), sx + sway, sy - hp);
+  }
+  const tall = (id) => { const f = ART.flora[id]; return f.h[1] ? f.h[1] + f.headR + 8 : { lavender: 52, bluebell: 46, foxglove: 114, rose: 62 }[id]; };
+  function canvas(w, h, label) {
+    const c = document.createElement('canvas'); c.width = Math.ceil(w); c.height = Math.ceil(h);
+    c.style.width = c.width * S + 'px'; c.style.height = c.height * S + 'px';
+    out.append(label, c);
+    return c;
+  }
+
+  function row(id) {
+    const f = ART.flora[id], cw = Math.max(34, f.headR * 2 + 14) * Z, top = tall(id) * Z;
+    // growth: for stemmed plants .45 → 1 walks the bud open on a full stem; .25 shows the half-grown stem
+    const cells = (f.h[1] ? [.25, .45, .56, .67, .78, .89, 1] : [0, .2, .4, .6, .8, 1]).map((gr) => [gr, 0, true]).concat([[1, 1, true], [1, 2, true], [1, 0, false], [1, 0, true, true], [1, 0, false, true]]);
+    const c = canvas(cw * cells.length + 8, top + 18 * Z, `${id} · Z ${Z} — growing → full · v1 · v2 · empty · gold · gold empty`);
+    const g = c.getContext('2d'), split = bg === 'mix' ? Math.round(cw * (cells.length - 5) + 4) : bg === 'grass' ? 0 : c.width;
+    g.fillStyle = bg === 'white' ? '#fff' : PAL.soil; g.fillRect(0, 0, split, c.height);
+    g.fillStyle = bg === 'white' ? '#fff' : PAL.grass; g.fillRect(split, 0, c.width, c.height);
+    cells.forEach(([gr, v, n, gold], i) => plant(g, id, Math.round(4 + cw * (i + .5)), Math.round(top + 6 * Z), gr, v, n, gold));
+  }
+
+  function family() {   // every species full-grown, side by side: do the two sets look like one hand drew them?
+    const xs = []; let x = 8;
+    for (const id of ALL) { const r = ART.flora[id].headR + 6; xs.push(x + r); x += r * 2; }
+    const c = canvas(x * Z + 8, 230 * Z, `family · Z ${Z}`), g = c.getContext('2d');
+    g.fillStyle = bg === 'white' ? '#fff' : bg === 'soil' ? PAL.soil : PAL.grass; g.fillRect(0, 0, c.width, c.height);
+    if (bg === 'mix') { g.fillStyle = PAL.soil; g.fillRect(0, 0, c.width / 2, c.height); }
+    ALL.forEach((id, i) => plant(g, id, Math.round(xs[i] * Z), Math.round(218 * Z), 1, 0, true, false));
+  }
+
+  function field() {   // everything mixed, as a garden corner
+    const W = 520, Hh = 250, c = canvas(W * Z, Hh * Z, `field · Z ${Z}`), g = c.getContext('2d'), r = PX.rng(5), list = [];
+    g.fillStyle = PAL.grass; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = PAL.soil; g.beginPath(); g.ellipse(c.width * .45, c.height * .62, c.width * .36, c.height * .3, 0, 0, 7); g.fill();
+    for (let i = 0; i < 40; i++) list.push({ id: ids[i % ids.length], x: 30 + r() * (W - 60), y: 118 + r() * (Hh - 130), gr: r() < .25 ? .2 + r() * .7 : 1, v: (r() * 3) | 0, n: r() < .7, gold: r() < .1, t: r() });
+    list.sort((a, b) => a.y - b.y).forEach((q) => plant(g, q.id, Math.round(q.x * Z), Math.round(q.y * Z), q.gr, q.v, q.n, q.gold, q.t));
+  }
+
+  if (qs.get('field')) field(); else if (qs.get('family')) family(); else ids.forEach(row);
+  document.title = 'ready';
+</script>
